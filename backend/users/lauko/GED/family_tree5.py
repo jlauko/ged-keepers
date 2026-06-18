@@ -5,8 +5,8 @@ Read a GEDCOM (.ged) file and generate an interactive HTML family tree.
 Works offline (the HTML is self-contained).
 
 Usage examples:
-  python family_tree.py --ged family.ged --root-name "Joseph Lauko" --mode direct --max-depth 3 --out direct_tree.html
-  python family_tree.py --ged family.ged --root-id @I310053455724@ --mode extended --max-depth 4 --out extended_tree.html
+  python family_tree.py --ged family.ged --out direct_tree.html
+  python family_tree.py --ged family.ged --out extended_tree.html
 """
 from doctest import debug
 import json
@@ -131,135 +131,13 @@ def siblings_of(person_id, parents_of, children_of):
     sibs.discard(person_id)
     return sibs
 
-
-def find_root(individuals, root_id=None, root_name=None):
-    """Find the root person either by exact ID or by (case-insensitive) name match."""
-    if root_id and root_id in individuals:
-        return root_id
-
-    if root_name:
-        # First try exact (case-insensitive) match on formatted name
-        exact = [
-            pid for pid, data in individuals.items()
-            if data["name"].strip().lower() == root_name.strip().lower()
-        ]
-        if len(exact) == 1:
-            return exact[0]
-        # Fallback: first partial match within label
-        partial = [
-            pid for pid, data in individuals.items()
-            if root_name.strip().lower() in data["label"].lower()
-        ]
-        if partial:
-            return partial[0]
-
-    return None
-
-def build_tree_html(root_id, individuals, parents_of, children_of, spouses_of, families, max_depth=5, out_file="tree3.html"):
+def build_tree(individuals, parents_of, children_of, spouses_of, families):
     
-    net = Network(height="800px", width="100%", directed=False, notebook=False)
-    
-    net.set_options("""
-    {
-        "physics": { "enabled": false },
-        "edges": {
-            "smooth": {
-                "type": "cubicBezier",
-                "forceDirection": "horizontal",
-                "roundness": 0
-            }
-        },
-        "layout": {
-            "hierarchical": {
-                "enabled": true,
-                "direction": "LR",
-                "sortMethod": "directed",
-                "nodeSpacing": 150,
-                "levelSeparation": 350
-            }
-        }
-    }
-    """)
-
-    visited = set()
-    
-    def find_spouse(pid):
-        for fam in families.values():
-            husb = fam.get("husb")
-            wife = fam.get("wife")
-            if pid == husb and wife:
-                return wife
-            if pid == wife and husb:
-                return husb
-        return None
-    
-    def add_ancestors(pid, depth=0):
-        if depth > max_depth or pid in visited:
-            return
-
-        visited.add(pid)
-
-        # Add node with fixed positioning
-        add_node(net,pid,individuals,depth,set_color(individuals[pid]))
-
-        # Recurse for parents
-        if pid in parents_of:
-            for i, parent in enumerate(parents_of[pid]):
-                if parent not in individuals:
-                    # Skip parent if no record exists in individuals
-                    continue
-                # Spread parents left/right
-                add_ancestors(
-                    parent,
-                    depth=depth + 1,
-                )
-                # Only add edge if both nodes exist in net
-                if parent in net.get_nodes() and pid in net.get_nodes():
-                    net.add_edge(parent, pid)
-
-    def add_root_with_spouse(root_id, spouse_id=None):
-        """
-        Place root person (center) and optional spouse (left).
-        Ancestors will extend to the right from the root.
-        """
-        ROOT_X = 0
-        ROOT_Y = 0
-        SPACING = 200  # distance between spouses
-
-        # --- Add root person ---
-        if root_id in individuals:
-            add_node(net,root_id,individuals,depth=0,color = set_color(individuals[root_id]))
-
-        # --- Add spouse to the left ---
-        if spouse_id and spouse_id in individuals:
-            spouse_x = ROOT_X - SPACING
-            spouse_y = ROOT_Y
-            net.add_node(
-                spouse_id,
-                label=individuals[spouse_id]["label"],
-                shape="box",
-                x=spouse_x,
-                y=spouse_y,
-                fixed=True,
-                font={"multi": "html"}
-            )
-
-            # Connect root <-> spouse (undirected edge, no arrow)
-            if spouse_id in net.get_nodes() and root_id in net.get_nodes():
-                net.add_edge(spouse_id, root_id, arrows="", smooth=False)
-
-    # --- Start ancestors from the root (to the right) ---
-    #add_ancestors(root_id, depth=0)
-
-    spouse_id = find_spouse(root_id)
-    print("spouse ID = ",spouse_id)
-    #add_root_with_spouse(root_id, spouse_id)
-    add_ancestors(root_id)
-
-
-
+    count = 0
     json_individuals = {}
     for pid, ind in individuals.items():
+        print(f" {count} ", end="\r")
+        count = count + 1
         raw_res = ind.get("residences", [])
         json_res = []
         for r in raw_res:
@@ -293,9 +171,7 @@ def build_tree_html(root_id, individuals, parents_of, children_of, spouses_of, f
 
     print(f"Json file written")
 
-    net.write_html(out_file)
-    print(f"Family tree saved to {out_file}")
-    return out_file
+    return
 
 def make_json_safe(obj):
     """Convert objects into something JSON serializable."""
@@ -324,44 +200,27 @@ def format_label(ind):
     deathplace = ind.get("deathplace") 
     return f"<b>{name}</b>\n<b>Birth:</b> {birthdate or '<i>Unk date</i>'}\n{birthplace or '<i>Unk place</i>'}\n<b>Death:</b> {deathdate or ''}\n{deathplace or '<i>Unk place</i>'}".strip()
 
-def add_node(net,pid,individuals,depth,color):
-    boxhorizontal = 300
-    boxvertical = 50
-    net.add_node(pid, label= format_label(individuals[pid]), shape="box", color = color,level=depth,font={"multi":"html"},widthConstraint={"maximum":boxhorizontal, "minimum":boxhorizontal},
-                 heightConstraint={"maximum":boxvertical, "minimum":boxvertical})
-    
-def add_edge(net,pid1,pid2):
-    net.add_edge(pid1, pid2, physics = False,arrows = " ",smooth={"enabled":True,"type":"orthogonal","roundness":1.0,"forceDirection":"horizontal"})
-
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--ged", required=True, help="Path to GEDCOM file")
-    parser.add_argument("--root", required=True, help="Root individual ID")
-    parser.add_argument("--max-depth", type=int, default=50, help="Maximum depth")
-    parser.add_argument("--out", default="tree4.html", help="Output HTML file")
     args = parser.parse_args()
 
     # ✅ Load GEDCOM indexes first
     individuals, families, parents_of, children_of, spouses_of = load_ged_indexes(args.ged)
 
-     # 🔎 Debugging: check if the root actually has parents/children
-    print("Root ID passed in:", args.root)
-    print("Individuals keys sample:", list(individuals.keys())[:10])  # just first 10 IDs
-    print("Parents of root:", parents_of.get(args.root))
-    print("Children of root:", children_of.get(args.root))
 
-    # ✅ Build HTML with indexes
-    html = build_tree_html(
-        root_id=args.root,
+    print("Individuals keys sample:", list(individuals.keys())[:10])  # just first 10 IDs
+
+        # ✅ Build HTML with indexes
+    build_tree(
         individuals=individuals,
         parents_of=parents_of,
         children_of = children_of,
         spouses_of = spouses_of,
-        families = families,
-        max_depth=args.max_depth
+        families = families
     )
-    
+   
 
 if __name__ == "__main__":
     main()
