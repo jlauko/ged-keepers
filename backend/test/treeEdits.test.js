@@ -31,6 +31,30 @@ test("sameValue ignores case, spacing, and date-phrase parentheses", () => {
   assert.ok(!T.sameValue("birthdate", "1 JAN 1900", "2 JAN 1900"));
 });
 
+test("sameValue treats Ancestry's date spellings as the same as the GEDCOM forms", () => {
+  const same = (a, b) => assert.ok(T.sameValue("deathdate", a, b), `${a} vs ${b}`);
+  same("(Aft. 1900)", "AFTER 1900");
+  same("(Aft. Jun 1900)", "AFTER JUN 1900");
+  same("(Bef. 1900)", "BEFORE 1900");
+  same("(Abt. 1850)", "ABOUT 1850");
+  same("abt. 1850", "ABT 1850");
+  same("(About 12 June 1850)", "ABOUT 12 JUN 1850");
+  same("(After 1900)", "AFTER 1900");
+  same("(Before 1900)", "BEFORE 1900");
+  same("(Bet. 1820 and 1821)", "BETWEEN 1820 AND 1821");
+  same("(Bet. 1820-1821)", "BETWEEN 1820 AND 1821");
+  same("(Est. 1850)", "ESTIMATED 1850");
+  same("(Cal. 1850)", "CALCULATED 1850");
+  same("(c. 1850)", "ABOUT 1850");
+  same("(12 June 1850)", "12 JUNE 1850");
+  same("(5 Sept 1850)", "05 SEP 1850");
+  assert.ok(!T.sameValue("deathdate", "(Aft. 1900)", "BEFORE 1900"));
+  assert.ok(!T.sameValue("deathdate", "(Abt. 1850)", "1850"));
+  assert.ok(T.sameValue("deathplace", "Buffalo, Erie, New York, U.S.A.", "Buffalo, Erie, New York, USA"));
+  assert.ok(T.sameValue("birthplace", "St. Lawrence, New York,USA", "St Lawrence, New York, USA"));
+  assert.ok(!T.sameValue("birthplace", "Buffalo, USA", "Rochester, USA"));
+});
+
 const edit = (o) => ({ editId: "e1", personId: "@I1@", personName: "Pat", field: "birthdate", baseValue: "1 JAN 1900", after: "2 JAN 1900", status: "pending", ...o });
 
 test("planReconcile: reapply / confirmed / conflict / not-in-import", () => {

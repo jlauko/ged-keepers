@@ -15,13 +15,49 @@ function isEmpty(v) {
   return v === null || v === undefined || String(v).trim() === "";
 }
 
+// Ancestry spells date words its own way ("Abt. 1850", "Bef. 1900", "Aft. Jun 1900",
+// "After", "Between 1820 and 1821", "June"), while edits made here use the GEDCOM short
+// forms the importer expands (ABOUT, BEFORE, AFTER, BETWEEN ... AND). For *comparing* two
+// dates every spelling is reduced to one form; stored values are not changed.
+const DATE_WORDS = {
+  ABT: "ABOUT", ABOUT: "ABOUT", CIRCA: "ABOUT", CA: "ABOUT", C: "ABOUT",
+  BEF: "BEFORE", BEFORE: "BEFORE", AFT: "AFTER", AFTER: "AFTER",
+  BET: "BETWEEN", BETWEEN: "BETWEEN", AND: "AND",
+  CAL: "CALCULATED", CALC: "CALCULATED", CALCULATED: "CALCULATED",
+  EST: "ESTIMATED", ESTIMATED: "ESTIMATED",
+};
+const MONTH_NAMES = ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"];
+function canonicalDate(v) {
+  let s = String(v).trim().replace(/^\((.*)\)$/, "$1").toUpperCase();
+  s = s.replace(/&AMP;/g, "&").replace(/&/g, " AND ").replace(/[–—]/g, "-");
+  s = s.replace(/[.,]/g, " ");
+  if (/^\s*BET(WEEN)?\b/.test(s) && !/\bAND\b/.test(s)) s = s.replace(/\s*-\s*/, " AND ");
+  const tokens = s.split(/\s+/).filter(Boolean).map((tok, i) => {
+    if (i === 0 && DATE_WORDS[tok]) return DATE_WORDS[tok];
+    if (i > 0 && DATE_WORDS[tok] && !["C", "CA"].includes(tok)) return DATE_WORDS[tok];
+    const m = MONTH_NAMES.findIndex((name) => name === tok || name.slice(0, 3) === tok || (tok === "SEPT" && name === "SEPTEMBER"));
+    if (m >= 0) return MONTH_NAMES[m].slice(0, 3);
+    if (/^0\d+$/.test(tok)) return String(parseInt(tok, 10));
+    return tok;
+  });
+  return tokens.join(" ");
+}
+
+// Places: periods in abbreviations are ignored ("U.S.A." = "USA", "St. Lawrence" = "St Lawrence"),
+// as is spacing around commas.
+function canonicalPlace(s) {
+  return s.toLowerCase().replace(/\./g, "").replace(/\s*,\s*/g, ", ").replace(/\s+/g, " ").trim();
+}
+
 // The form a value is compared in: trimmed, single-spaced, case-insensitive;
-// dates also ignore the parentheses the importer wraps around date phrases.
+// dates also ignore the parentheses the importer wraps around date phrases and
+// Ancestry's spellings of ABOUT / BEFORE / AFTER / BETWEEN and of month names.
 function canonical(field, v) {
   if (isEmpty(v)) return "";
   let s = String(v).trim().replace(/\s+/g, " ");
-  if (DATE_FIELDS.includes(field)) s = s.replace(/^\((.*)\)$/, "$1").trim().toUpperCase();
+  if (DATE_FIELDS.includes(field)) s = canonicalDate(s);
   else if (field === "sex") s = s.toUpperCase();
+  else if (field === "birthplace" || field === "deathplace") s = canonicalPlace(s);
   else s = s.toLowerCase();
   return s;
 }
