@@ -216,6 +216,26 @@ flagged (`conflict`) in Ancestry updates for a human to pick.
 - Do not create `@S` ids by hand: always use the route, so the log and overlay
   stay in step.
 
+### World events on the timeline (Nov 2026)
+A slim strip of historical events (wars, the Depression, pandemics, inventions, migrations) runs along the bottom
+of the canvas, just above the year labels, on the same year scale as the timeline lines. It is context only:
+drawn in `beforeDrawing` (`drawHistoryStrip` in `docs/index.html`), so the people boxes and edges always sit on
+top of it, in screen pixels so it keeps its size when zooming, and capped at three lanes (a fourth for major events).
+- **Data**: `backend/users/<tree>/GED/HistoricalEvents.json`, served by the existing `GET /HistoricalEvents/:username`.
+  Fields: `label`, `short` (name drawn on the strip; the tooltip shows the full `label`), `startYear`, `endYear`,
+  `category` (War, Leader, Invention/Exploration, Economy, Disaster, Migration, Society), `importance` (1 always
+  shown, 2 once zoomed in a little, 3 only zoomed in close), `region`, `description` (tooltip). General history only:
+  the repo is public, so nothing about the family goes in it. **Edit `backend/scripts/build-historical-events.js`
+  (the tables are authoritative; safe to re-run) and regenerate**, then commit the JSON.
+- **Layout rules** are pure functions in `docs/historyEvents.js` (which events show at a zoom level, lane packing,
+  stable lanes while panning), covered by `backend/test/historyEvents.test.js` (part of `npm test`).
+- **UI**: a "World events" button beside the log in/out button (everyone sees it), on by default, remembered in
+  `localStorage` `ft_history_events`; hovering an event shows a tooltip; it has a step in the guided tour.
+- The older band code (`historytoggle`, never switched on) was removed. The personal-history bands are unchanged.
+- To try it locally: `.claude/launch.json` (in the `GED Keepers` folder, outside the repo) starts the test backend on
+  :4000 and the docs on :8000; log in as `lauko` / `adminpw`. Browsers cache `index.html`, so open it with a
+  throwaway query string (`index.html?fresh=1`) after edits.
+
 ### Guided tour (the ? button)
 `docs/TourEngine.js` + `startGuidedTour()` in `docs/index.html`. One full-page dimming
 canvas with a spotlight on the step's target (element or person), a bubble, Skip/Esc/arrow

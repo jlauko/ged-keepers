@@ -1,0 +1,84 @@
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("fs");
+const path = require("path");
+const H = require("../../docs/historyEvents.js");
+
+const ev = (label, startYear, endYear, importance) => ({ label, startYear, endYear, importance });
+const measure = (s) => s.length * 6;
+
+test("only major events show when zoomed far out; more as you zoom in", () => {
+    const events = [ev("Great Depression", 1929, 1939, 1), ev("New Deal", 1933, 1939, 2), ev("Dust Bowl", 1930, 1936, 3)];
+    const far = H.layout(events, { pxPerYear: 0.5, measure }).map((p) => p.event.label);
+    assert.deepStrictEqual(far, ["Great Depression"]);
+    const mid = H.layout(events, { pxPerYear: 1.5, measure }).map((p) => p.event.label).sort();
+    assert.deepStrictEqual(mid, ["Great Depression", "New Deal"]);
+    const near = H.layout(events, { pxPerYear: 4, measure, maxLanes: 3 }).map((p) => p.event.label).sort();
+    assert.deepStrictEqual(near, ["Dust Bowl", "Great Depression", "New Deal"]);
+});
+
+test("overlapping events go in different lanes and nothing in a lane overlaps", () => {
+    const events = [ev("World War I", 1914, 1918, 1), ev("Russian Revolution", 1917, 1923, 2), ev("Influenza pandemic", 1918, 1919, 1)];
+    const placed = H.layout(events, { pxPerYear: 6, measure, maxLanes: 3 });
+    assert.strictEqual(placed.length, 3);
+    const lanes = new Set(placed.map((p) => p.lane));
+    assert.strictEqual(lanes.size, 3, "three overlapping events need three lanes");
+});
+
+test("an event that cannot fit in the available lanes is dropped, lower importance first", () => {
+    const events = [ev("A", 1950, 1960, 1), ev("B", 1950, 1960, 2), ev("C", 1950, 1960, 3)];
+    const placed = H.layout(events, { pxPerYear: 5, measure, maxLanes: 2 }).map((p) => p.event.label).sort();
+    assert.deepStrictEqual(placed, ["A", "B"]);
+});
+
+test("a major event takes one extra lane rather than disappear; minor ones do not", () => {
+    const majors = ["A", "B", "C", "D"].map((n) => ev(n, 1950, 1960, 1));
+    assert.strictEqual(H.layout(majors, { pxPerYear: 5, measure, maxLanes: 3 }).length, 4);
+    const minors = ["A", "B", "C", "D"].map((n) => ev(n, 1950, 1960, 2));
+    assert.strictEqual(H.layout(minors, { pxPerYear: 5, measure, maxLanes: 3 }).length, 3);
+});
+
+test("the strip uses an event's short name when it has one", () => {
+    const long = { label: "A very long official name for something that happened", startYear: 1950, endYear: 1950, importance: 2 };
+    const other = ev("Another", 1930, 1930, 2);
+    const opts = { pxPerYear: 3, measure, maxLanes: 1 };
+    assert.strictEqual(H.layout([long, other], opts).length, 1, "the long label crowds the neighbour out");
+    assert.strictEqual(H.layout([Object.assign({}, long, { short: "Short" }), other], opts).length, 2, "the short name leaves room for both");
+});
+
+test("a point event keeps room for its label, so a neighbour is pushed to another lane", () => {
+    const events = [ev("September 11 attacks", 2001, 2001, 1), ev("War in Afghanistan", 2001, 2021, 2)];
+    const placed = H.layout(events, { pxPerYear: 3, measure, maxLanes: 3 });
+    assert.strictEqual(placed.length, 2);
+    assert.notStrictEqual(placed[0].lane, placed[1].lane);
+});
+
+test("placement does not depend on where you have panned to (stable lanes)", () => {
+    const events = [ev("World War II", 1939, 1945, 1), ev("Korean War", 1950, 1953, 2)];
+    const a = H.layout(events, { pxPerYear: 2, measure });
+    const b = H.layout(events, { pxPerYear: 2, measure });
+    assert.deepStrictEqual(a.map((p) => [p.event.label, p.lane]), b.map((p) => [p.event.label, p.lane]));
+});
+
+test("bad input is ignored", () => {
+    assert.deepStrictEqual(H.layout(null, { pxPerYear: 3 }), []);
+    assert.deepStrictEqual(H.layout([{ label: "x" }, null, ev("ok", 1900, 1901, 1)], { pxPerYear: 3, measure }).map((p) => p.event.label), ["ok"]);
+});
+
+test("the shipped events file is well formed and covers the family's big moments", () => {
+    const file = path.join(__dirname, "..", "users", "lauko", "GED", "HistoricalEvents.json");
+    const data = JSON.parse(fs.readFileSync(file, "utf8"));
+    const seen = new Set();
+    for (const e of data) {
+        assert.ok(e.label && !seen.has(e.label), "unique label: " + e.label);
+        seen.add(e.label);
+        assert.ok(Number.isInteger(e.startYear) && Number.isInteger(e.endYear) && e.endYear >= e.startYear, "years: " + e.label);
+        assert.ok([1, 2, 3].includes(e.importance), "importance: " + e.label);
+        assert.ok(H.COLORS[e.category], "known category: " + e.label + " (" + e.category + ")");
+    }
+    for (const want of ["World War I", "World War II", "Great Depression", "September 11 attacks", "American Civil War", "Wright brothers' first powered flight"]) {
+        const e = data.find((x) => x.label === want);
+        assert.ok(e, "missing " + want);
+        assert.strictEqual(e.importance, 1, want + " should be a major event");
+    }
+});

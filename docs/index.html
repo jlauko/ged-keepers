@@ -16,11 +16,12 @@
     <script src="https://unpkg.com/intro.js/minified/intro.min.js"> </script>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"> </script>
     <script src="config.js?v=20260831"></script>
+    <script src="historyEvents.js?v=20261129"></script>
     <script src="https://cdn.jsdelivr.net/npm/exif-js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 
     <!-- Bump ?v= whenever styles.css / evidence.css change, so browsers refetch. -->
-    <link rel="stylesheet" href="styles.css?v=20261128">
+    <link rel="stylesheet" href="styles.css?v=20261129">
     <link rel="stylesheet" href="evidence.css?v=20260831">
 
     <!-- FontAwesome CDN -->
@@ -48,6 +49,9 @@
 
 <!-- Corner control: log in to edit / log out. Sits over the canvas, clear of the panel. -->
 <button id="authButton">Log in</button>
+
+<!-- World events strip on the timeline (wars, the Depression, inventions...). On by default; remembered per browser. -->
+<button id="historyEventsBtn" class="on" aria-pressed="true" title="Show or hide world events (wars, the Depression, inventions...) along the timeline">World events</button>
 
 <!-- Admin-only: import a new .ged export. Hidden for viewers via renderAuthUI(). -->
 <button id="gedImportButton" style="display:none;" title="Upload a new GEDCOM export and preview what would change">Import GEDCOM</button>
@@ -558,6 +562,21 @@ let xSpacingBetweenLines = xSpacing * 1.5;
 let personalHistoryEvents = {};
 let activePersonEvents = [];
 let activePersonIds = [];
+
+// World-events strip along the timeline (rules in historyEvents.js). On by default, remembered per browser.
+let historyEventsOn = true;
+try { historyEventsOn = localStorage.getItem("ft_history_events") !== "off"; } catch (e) { /* private mode: keep the default */ }
+let historyHits = [];            // boxes drawn in the last frame (canvas CSS pixels), used by the hover tooltip
+let historyHoverBound = false;
+let historyMouse = null;        // last mouse position over the canvas (CSS pixels), to keep the tooltip honest after a redraw
+{
+    const hb = document.getElementById("historyEventsBtn");
+    if (hb) {
+        hb.classList.toggle("on", historyEventsOn);
+        hb.setAttribute("aria-pressed", String(historyEventsOn));
+        hb.addEventListener("click", () => setHistoryEventsOn(!historyEventsOn));
+    }
+}
 
 
 
@@ -2321,6 +2340,13 @@ function startGuidedTour(rootNodeId) {
             element: "#gedImportButton",
             title: "Import GEDCOM",
             text: `After you update Ancestry, upload a fresh export here. You get a preview of what would change before anything is saved, and your corrections and additions are carried over.`,
+            position: "right"
+        },
+        {
+            type: "dom",
+            element: "#historyEventsBtn",
+            title: "World events",
+            text: `A slim strip above the years shows what was happening in the world: wars, the Depression, epidemics, inventions and big migrations. Zoom in for more detail, hover an event to read about it, and use this button to hide it.`,
             position: "right"
         },
         {
@@ -5905,7 +5931,6 @@ function extractYear(dateStr) {
     const match = dateStr.match(/\b(1\d{3}|2\d{3})\b/);
     return match ? parseInt(match[0], 10) : null;
 }
-let historytoggle = 0;
 //----------------------------------------------------DrawTimeLine--------------
 function DrawTimeline(ctx, network) {
     const scale = network.getScale();
@@ -5975,28 +6000,10 @@ function DrawTimeline(ctx, network) {
     const YSpacing = eventBandHeight/6;
     const eventHeightFactor = 0.15;
 
-    if(historytoggle)
-    {
-    // --- Draw historical events ---
-    historicalEvents.forEach(event => {
-        const startXNetwork = rootPos + ((rootYear - event.startYear) / yearsPerXSpacing) * xSpacingBetweenLines;
-        const endXNetwork = rootPos + ((rootYear - event.endYear) / yearsPerXSpacing) * xSpacingBetweenLines;
-
-        const EventY = event.level*YSpacing - 20;
-        const iconSize = 30; // pixels
-        const icon = eventIcons[event.category];
-        if (icon && icon.complete) { // make sure image is loaded
-            ctx.drawImage(icon, startXNetwork - iconSize, EventY - iconSize/5, iconSize, iconSize);
-        }
-        ctx.fillStyle = event.color || "rgba(100,150,255,1)";
-        ctx.fillRect(startXNetwork, EventY , endXNetwork - startXNetwork, eventBandHeight * eventHeightFactor);
-        ctx.strokeRect(startXNetwork, EventY, endXNetwork - startXNetwork, eventBandHeight * eventHeightFactor);
-
-        ctx.fillStyle = "black";
-        ctx.font = "16px Arial";
-        ctx.textAlign = "left";
-        ctx.fillText(event.label, startXNetwork + 5, EventY + eventBandHeight * eventHeightFactor / 2);
-    });
+    // World events (wars, the Depression, inventions...) in a slim strip just above the year labels; drawn
+    // here, behind the people and edges, so the tree always stays on top.
+    if (Number.isFinite(rootYear)) {
+        drawHistoryStrip(ctx, (year) => rootPos + ((rootYear - year) / yearsPerXSpacing) * xSpacingBetweenLines);
     }
     const personalBandHeight = height * 0.1; // height of personal band
     const personalBandY = eventBandHeight;   // starts just below general band
@@ -6093,6 +6100,129 @@ function DrawTimeline(ctx, network) {
     });
 
 
+}
+//----------------------------------------------------World events strip--------------
+function setHistoryEventsOn(on) {
+    historyEventsOn = on;
+    try { localStorage.setItem("ft_history_events", on ? "on" : "off"); } catch (e) { /* not remembered */ }
+    const btn = document.getElementById("historyEventsBtn");
+    if (btn) { btn.classList.toggle("on", on); btn.setAttribute("aria-pressed", String(on)); }
+    if (!on) hideHistoryTip();
+    if (typeof network !== "undefined" && network) network.redraw();
+}
+
+function hideHistoryTip() {
+    historyMouse = null;
+    const tip = document.getElementById("historyTip");
+    if (tip) tip.style.display = "none";
+}
+
+function onHistoryHover(ev) {
+    const cv = network.canvas.frame.canvas;
+    const r = cv.getBoundingClientRect();
+    const x = ev.clientX - r.left, y = ev.clientY - r.top;
+    historyMouse = { x, y };
+    let hit = null;
+    for (let i = historyHits.length - 1; i >= 0; i--) {
+        const h = historyHits[i];
+        if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) { hit = h; break; }
+    }
+    if (!hit) { hideHistoryTip(); return; }
+    let tip = document.getElementById("historyTip");
+    if (!tip) {
+        tip = document.createElement("div");
+        tip.id = "historyTip";
+        document.body.appendChild(tip);
+    }
+    const e = hit.event;
+    const years = e.startYear === e.endYear ? String(e.startYear) : e.startYear + "\u2013" + e.endYear;
+    tip.innerHTML = "";
+    const title = document.createElement("b");
+    title.textContent = e.label;
+    const when = document.createElement("div");
+    when.className = "historyTipYears";
+    when.textContent = years + (e.region ? " \u00b7 " + e.region : "");
+    tip.appendChild(title);
+    tip.appendChild(when);
+    if (e.description) {
+        const d = document.createElement("div");
+        d.textContent = e.description;
+        tip.appendChild(d);
+    }
+    tip.style.display = "block";
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = Math.max(8, Math.min(ev.clientX + 12, window.innerWidth - w - 8)) + "px";
+    tip.style.top = Math.max(8, ev.clientY - h - 12) + "px";
+}
+
+// yearToNetworkX(year) -> x in the tree's own coordinates (the same scale as the timeline's year lines).
+function drawHistoryStrip(ctx, yearToNetworkX) {
+    historyHits = [];
+    if (!historyEventsOn || !window.HistoryEvents || !Array.isArray(historicalEvents) || historicalEvents.length === 0) { hideHistoryTip(); return; }
+    const cv = network.canvas.frame.canvas;
+    if (!historyHoverBound) {
+        cv.addEventListener("mousemove", onHistoryHover);
+        cv.addEventListener("mouseleave", hideHistoryTip);
+        historyHoverBound = true;
+    }
+    const dpr = window.devicePixelRatio || 1;
+    const t = ctx.getTransform();
+    const pxPerYear = (xSpacingBetweenLines / yearsPerXSpacing) * network.getScale();
+    const viewW = cv.clientWidth, viewH = cv.clientHeight;
+    const toX = (year) => (t.a * yearToNetworkX(year) + t.e) / dpr;     // CSS pixels
+
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);                            // draw in CSS pixels so the strip keeps its size when zooming
+    ctx.font = "11px Arial";
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
+    const items = HistoryEvents.layout(historicalEvents, { pxPerYear, maxLanes: 3, measure: (s) => ctx.measureText(s).width });
+    const laneH = 16, laneGap = 2;
+    const baseY = viewH - viewH * 0.05 - 44;                            // just above the year labels
+    items.forEach((it) => {
+        const e = it.event;
+        const y = baseY - (it.lane + 1) * (laneH + laneGap);
+        let xl, xr;
+        if (it.point) { const c = toX(e.startYear + 0.5); xl = c - 5; xr = c + 5; }
+        else { xl = toX(e.endYear + 1); xr = toX(e.startYear); }
+        if (!Number.isFinite(xl) || !Number.isFinite(xr)) return;
+        if (xr - xl < 4) xr = xl + 4;
+        const text = e.short || e.label;
+        const labelW = ctx.measureText(text).width;
+        const tx = it.point ? xr + 4 : Math.max(xl + 4, 4);
+        const right = Math.max(xr, tx + labelW);
+        if (right < 0 || xl > viewW) return;                            // nothing of it is on screen
+
+        ctx.fillStyle = HistoryEvents.categoryColor(e.category, 0.5);
+        ctx.strokeStyle = HistoryEvents.categoryColor(e.category, 0.9);
+        ctx.lineWidth = 1;
+        if (it.point) {
+            const c = (xl + xr) / 2, m = y + laneH / 2;
+            ctx.beginPath();
+            ctx.moveTo(c, m - 6); ctx.lineTo(c + 6, m); ctx.lineTo(c, m + 6); ctx.lineTo(c - 6, m);
+            ctx.closePath();
+            ctx.fill(); ctx.stroke();
+        } else {
+            ctx.fillRect(xl, y, xr - xl, laneH);
+            ctx.strokeRect(xl + 0.5, y + 0.5, xr - xl - 1, laneH - 1);
+        }
+        ctx.lineJoin = "round";
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "rgba(255,255,255,0.85)";                     // halo so a label stays readable over the tree
+        ctx.strokeText(text, tx, y + laneH / 2 + 0.5);
+        ctx.fillStyle = "rgba(30,30,30,0.9)";
+        ctx.fillText(text, tx, y + laneH / 2 + 0.5);
+        historyHits.push({ x: Math.min(xl, tx), y, w: right - Math.min(xl, tx), h: laneH, event: e });
+    });
+    ctx.restore();
+
+    // After a zoom or pan the event under the mouse may have changed; hide a tooltip that no longer matches.
+    const tip = document.getElementById("historyTip");
+    if (tip && tip.style.display === "block") {
+        const m = historyMouse;
+        const stillOver = m && historyHits.some((h) => m.x >= h.x && m.x <= h.x + h.w && m.y >= h.y && m.y <= h.y + h.h);
+        if (!stillOver) tip.style.display = "none";
+    }
 }
 function getVisibleBounds() {
     const rect = network.canvas.frame.canvas.getBoundingClientRect();

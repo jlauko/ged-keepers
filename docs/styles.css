@@ -891,3 +891,38 @@ body.tourRevealAdmin #addAttachment { display: inline-flex !important; }
 .contextDisplay .infoBioHead { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #777; margin-top: 12px; }
 .contextDisplay .infoBio { font-size: 12px; line-height: 1.45; margin: 3px 0 0; }
 .contextDisplay .infoFactsList { font-size: 12px; margin: 3px 0 0; padding-left: 18px; }
+
+/* ---------------- World events strip on the timeline ---------------- */
+#historyEventsBtn {
+    position: fixed;
+    top: 18px;
+    left: 152px;             /* beside the log in / log out button */
+    z-index: 9999;
+    padding: 5px 12px;
+    font-size: 12px;
+    font-weight: bold;
+    color: #333;
+    background: #fff;
+    border: 1px solid #bbb;
+    border-radius: 5px;
+    cursor: pointer;
+    box-shadow: 0 1px 4px rgba(0,0,0,.15);
+}
+#historyEventsBtn:hover { background: #f0f6ff; border-color: #5d9cec; }
+#historyEventsBtn.on { background: #e8f1fd; border-color: #5d9cec; color: #1d4f91; }
+#historyTip {
+    position: fixed;
+    display: none;
+    z-index: 10000;
+    max-width: 260px;
+    padding: 7px 10px;
+    font-size: 12px;
+    line-height: 1.35;
+    color: #222;
+    background: #fffef7;
+    border: 1px solid #c9c2a0;
+    border-radius: 5px;
+    box-shadow: 0 2px 8px rgba(0,0,0,.2);
+    pointer-events: none;
+}
+#historyTip .historyTipYears { color: #777; margin-bottom: 3px; }
