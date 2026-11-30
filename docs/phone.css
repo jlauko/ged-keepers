@@ -1,0 +1,85 @@
+/* The phone layout. Everything here is scoped to html.phone (set by phone.js), so desktops and tablets are
+   untouched. Viewing only: editing tools are not shown. */
+
+#sheetGrab, #shortBioRead { display: none; }
+
+html.phone, html.phone body { height: 100%; overscroll-behavior: none; }
+html.phone #mainContainer { height: 100vh; height: 100dvh; }
+html.phone #mynetwork { width: 100%; border: 0; }
+
+html.phone #helpButton, html.phone #authButton, html.phone #historyEventsBtn, html.phone #coverageBtn,
+html.phone #coveragePanel, html.phone #gedImportButton, html.phone #editsButton, html.phone #mapPanel,
+html.phone #relationshipEvidencePanel, html.phone #attachmentPreview { display: none !important; }
+
+/* ---- top bar: search and menu ---- */
+html.phone #phoneBar { position: fixed; top: 0; left: 0; right: 0; z-index: 9500; display: flex; gap: 8px; padding: 10px; padding-top: calc(10px + env(safe-area-inset-top, 0px)); pointer-events: none; }
+html.phone #phoneBar > * { pointer-events: auto; }
+html.phone #phoneBar #searchSection { flex: 1; min-width: 0; margin: 0; padding: 0; border: 0; box-shadow: none; background: none; }
+html.phone #phoneBar .panelHeader { display: block; }
+html.phone #phoneBar .panelSectionTitle { display: none; }
+html.phone #phoneBar #searchBox, html.phone #phoneBar #searchBoxLocation { height: 44px; padding: 0 12px; font-size: 16px; border-radius: 10px; box-shadow: 0 1px 6px rgba(0,0,0,.18); }
+html.phone #phoneBar #searchBoxLocation, html.phone #phoneBar.places #searchBox { display: none; }
+html.phone #phoneBar.places #searchBoxLocation { display: block; }
+html.phone #phoneBar > button { width: 44px; height: 44px; flex: 0 0 44px; font-size: 18px; color: #333; background: #fff; border: 1px solid #ccc; border-radius: 10px; box-shadow: 0 1px 6px rgba(0,0,0,.18); }
+html.phone #phoneBar > button[aria-pressed="true"] { background: #e8f1fd; border-color: #5d9cec; color: #1d4f91; }
+html.phone #suggestions { max-height: 50vh; margin-top: 4px; border-radius: 10px; }
+html.phone #suggestions div { padding: 12px !important; font-size: 15px !important; }
+
+html.phone #phoneMenu { position: fixed; top: calc(62px + env(safe-area-inset-top, 0px)); right: 10px; z-index: 9600; width: 240px; padding: 8px; background: #fff; border: 1px solid #ccc; border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.25); font-size: 15px; }
+html.phone #phoneMenu[hidden] { display: none; }
+html.phone #phoneMenu > button { display: block; width: 100%; min-height: 44px; padding: 0 10px; text-align: left; font-size: 15px; color: #222; background: none; border: 0; border-bottom: 1px solid #eee; }
+html.phone #phoneMenu .phoneRow { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 10px; border-bottom: 1px solid #eee; }
+html.phone #phoneMenu .phoneRow span { flex: 1; }
+html.phone #phoneMenu .phoneRow button { width: 40px; height: 36px; font-size: 20px; color: #222; background: #fff; border: 1px solid #bbb; border-radius: 8px; }
+html.phone #phoneMenu .phoneRow b { min-width: 20px; text-align: center; }
+html.phone #phoneMenu p { margin: 8px 10px 4px; font-size: 13px; line-height: 1.4; color: #555; }
+
+/* ---- the pull-up card (the desktop's right-hand panel) ---- */
+html.phone #rightPanel { position: fixed; left: 0; right: 0; bottom: 0; z-index: 9400; display: block; width: 100%; height: 0; padding: 0 14px; overflow-y: auto; overscroll-behavior: contain; background: #fff; border: 0; border-radius: 16px 16px 0 0; box-shadow: 0 -4px 20px rgba(0,0,0,.22); transition: height .22s ease; }
+html.phone #rightPanel.dragging { transition: none; }
+html.phone #rightPanel[data-state="closed"] { box-shadow: none; }
+html.phone #sheetGrab { position: sticky; top: 0; z-index: 2; display: flex; justify-content: center; align-items: center; height: 46px; margin: 0 -14px; background: #fff; touch-action: none; cursor: grab; }
+html.phone .sheetBar { width: 44px; height: 5px; border-radius: 3px; background: #c4c4c4; }
+html.phone #sheetClose { position: absolute; right: 4px; top: 0; width: 44px; height: 46px; font-size: 16px; color: #666; background: none; border: 0; }
+html.phone #configureSection { display: none; }
+html.phone #infoSection, html.phone #attachmentsSection { display: block; margin: 0; padding: 0; border: 0; box-shadow: none; }
+html.phone #infoCenterTitle { display: none; }
+html.phone #attachmentsSection { margin-top: 14px; padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
+html.phone #attachmentsSection:not(:has(.attachment-row)) { display: none; }
+html.phone .contextDisplay, html.phone #attachmentsList { overflow: visible; }
+html.phone .contextDisplay { font-size: 15px; }
+html.phone .contextDisplay .infoName normal { font-size: 20px; }
+html.phone .contextDisplay .infoSummary { font-size: 14px; }
+html.phone .contextDisplay .infoFacts { font-size: 15px; }
+html.phone .contextDisplay .infoLabel { width: 42px; }
+html.phone .contextDisplay .infoBio, html.phone .contextDisplay .infoFactsList { font-size: 15px; line-height: 1.55; }
+html.phone #infoSection .panelHeader { display: none; }
+html.phone .infoActions { position: absolute; left: 10px; top: 7px; display: block; padding: 0; }
+html.phone .infoActions #makeRoot { width: auto; height: 32px; flex-direction: row; gap: 6px; padding: 0 11px; font-size: 12.5px; border-radius: 16px; }
+html.phone #shortBioRead { display: flex; justify-content: center; align-items: center; gap: 8px; width: 100%; min-height: 46px; margin: 2px 0 8px; font-size: 16px; font-weight: 700; color: #fff; background: #1f5f9e; border: 0; border-radius: 10px; }
+html.phone #shortBioSlot .shortBioHeading { display: none; }      /* the button says it */
+html.phone #shortBioSlot .attachment-thumb { max-height: 230px !important; }
+html.phone .star-btn { display: none; }
+html.phone .attachment-buttons button, html.phone #attachmentsList button { min-width: 44px; min-height: 40px; font-size: 17px; }
+html.phone #attachmentsList .attachment-thumb { max-width: 110px !important; max-height: 110px !important; }
+html.phone #attachmentsList .attachment-name { font-size: 14px !important; }
+
+/* landscape: the card sits at the right-hand side instead */
+@media (orientation: landscape) {
+    html.phone #rightPanel { top: 0; left: auto; width: min(380px, 50vw); height: 100% !important; border-radius: 16px 0 0 16px; transition: transform .22s ease; }
+    html.phone #rightPanel[data-state="closed"] { transform: translateX(110%); }
+    html.phone .sheetBar { display: none; }
+    html.phone[data-sheet]:not([data-sheet="closed"]) #phoneBar { right: min(380px, 50vw); }
+}
+
+/* ---- one-time hint, login box, document reader ---- */
+html.phone #phoneHint { position: fixed; left: 50%; top: 74px; transform: translateX(-50%); z-index: 9450; padding: 8px 14px; white-space: nowrap; font-size: 14px; color: #fff; background: rgba(30,30,30,.85); border-radius: 18px; pointer-events: none; }
+html.phone #splashCard input { font-size: 16px; }
+html.phone #ErrorBox { font-size: 14px; }
+html.phone #phoneReader { position: fixed; inset: 0; z-index: 20000; display: flex; flex-direction: column; background: #e9e9e9; }
+html.phone .readerHead { display: flex; align-items: center; gap: 8px; padding: 6px 8px; padding-top: calc(6px + env(safe-area-inset-top, 0px)); background: #fff; border-bottom: 1px solid #ccc; }
+html.phone .readerHead span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; font-size: 15px; }
+html.phone .readerHead button, html.phone .readerHead a { min-width: 44px; height: 40px; display: flex; align-items: center; justify-content: center; font-size: 15px; color: #222; background: #fff; border: 1px solid #ccc; border-radius: 8px; text-decoration: none; }
+html.phone .readerBody { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; }
+html.phone .readerBody canvas { display: block; margin: 0 0 8px; background: #fff; }
+html.phone .readerBody p { padding: 20px; font-size: 15px; color: #444; }

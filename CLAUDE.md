@@ -296,6 +296,23 @@ listing the **root person's** ancestors generation by generation, with a button 
 - The tree's root is identified by id (`updateTree` falls back to the name only if the id is unknown), so two
   people with the same name can each be the root.
 
+### Phone layout (Nov 2026)
+A viewing-only layout for phones: the tree fills the screen, search and a menu sit on top, and tapping someone
+pulls up a card (peek / half / full; a side card in landscape). Desktops and tablets are unchanged.
+- `docs/phone.js` (loaded in `<head>`) decides: a touch screen whose short side is at most 600px, or `?phone=1`;
+  `?phone=0` forces the desktop layout. It then adds `html.phone` and the viewport tag. All styles are in
+  `docs/phone.css`, scoped to `html.phone`. Rules (card sizes and snapping, opening view, page margins) are pure
+  and tested in `test/phone.test.js`.
+- The card **is** `#rightPanel`; the search section and the action buttons are moved (not copied) into the top
+  bar and the card's handle row, so their listeners stay. `displayPinIndicator` raises and lowers it.
+- `index.html` checks `ON_PHONE`: `isAdmin()` is false (no editing, import, coverage or evidence panel), views
+  leave room for the card (`phoneOffset`, `phoneKeepVisible`, `centerTree`), and the timeline sits above a peeking
+  card and is hidden behind a bigger one.
+- PDFs open in a built-in reader (`PhoneLayout.openPdf`, pdf.js, margins trimmed, "Larger" button, Back closes it),
+  because many phone browsers would download them instead.
+- The guided tour is not offered on phones; the menu carries a few lines of help.
+- Try it: `index.html?phone=1`, or a phone-sized touch viewport. Not yet tried on real devices when written.
+
 ### Guided tour (the ? button)
 `docs/TourEngine.js` + `startGuidedTour()` in `docs/index.html`. One full-page dimming
 canvas with a spotlight on the step's target (element or person), a bubble, Skip/Esc/arrow

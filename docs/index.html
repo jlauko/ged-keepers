@@ -18,12 +18,14 @@
     <script src="config.js?v=20260831"></script>
     <script src="historyEvents.js?v=20261204"></script>
     <script src="coverage.js?v=20261201"></script>
+    <script src="phone.js?v=20261202"></script>   <!-- early: sizes the page on a phone -->
     <script src="https://cdn.jsdelivr.net/npm/exif-js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 
     <!-- Bump ?v= whenever styles.css / evidence.css change, so browsers refetch. -->
     <link rel="stylesheet" href="styles.css?v=20261207">
     <link rel="stylesheet" href="evidence.css?v=20260831">
+    <link rel="stylesheet" href="phone.css?v=20261202">
 
     <!-- FontAwesome CDN -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
@@ -563,6 +565,9 @@ window.nodes = nodes; // Expose nodes globally for debugging
 const edges = new vis.DataSet();
 window.edges = edges; // Expose edges globally for debugging
 
+// On a phone the layout changes (phone.js) and the app is for viewing only.
+const ON_PHONE = !!(window.PhoneLayout && PhoneLayout.active);
+
 // Global variables for arranging the tree in an orderly fashion    
 let Nexty = 0;
 let Gapy = 40;
@@ -608,7 +613,7 @@ let historyMouse = null;        // last mouse position over the canvas (CSS pixe
 
 // Research coverage view (rules in coverage.js). Off by default; remembered per browser.
 let coverageOn = false;
-try { coverageOn = localStorage.getItem("ft_coverage") === "on"; } catch (e) { /* private mode: keep the default */ }
+try { coverageOn = !ON_PHONE && localStorage.getItem("ft_coverage") === "on"; } catch (e) { /* private mode: keep the default */ }
 let nodeInfoState = "loading";   // "ok" once the documents have arrived; "failed" must not look like "nobody has any"
 let coverageRoot = null;         // whose ancestors the panel last listed
 let coverageOpen = null;         // generations whose gap lists are open (null: pick the nearest with a gap)
@@ -811,7 +816,7 @@ function onAuthButton() {
     logout();
     location.reload();
 }
-function isAdmin() { return userRole === "admin"; }
+function isAdmin() { return userRole === "admin" && !ON_PHONE; }
 function authHeaders() {
     return authToken ? { Authorization: "Bearer " + authToken } : {};
 }
@@ -2415,6 +2420,7 @@ function displayNodeInfo(nodeId) {
 }
 
 function displayPinIndicator(showPin) {
+    if (ON_PHONE) { if (showPin) PhoneLayout.show(); else PhoneLayout.hide(); }
     const panelTitle = document.getElementById('infoCenterTitle');
     if (!panelTitle) return;
     
@@ -2452,6 +2458,19 @@ function displayPinIndicator(showPin) {
         document.getElementById("addRelative").style.display = "none";
         document.getElementById("deletePerson").style.display = "none";
     }
+}
+
+// Let go of the picked person or place and clear the side panel.
+function releasePin() {
+    Pinned_NodeId = null;
+    clearLifeHover();
+    displayPinIndicator(false);
+    HideAttachments();
+    document.getElementById('contextDisplay').innerHTML = '<p style="color: #999; font-size: 12px;">Hover over a person or cluster to view their information here ... Click on a node or cluster to pin the information, Click on open space to release</p>';
+    hideMap();
+    hideNodeOptionsMenu();
+    suggestionsDiv.style.display = "none";
+    if (network) { network.unselectAll(); network.redraw(); }
 }
 
 function displayClusterInfo(cluster, clusterID) {
@@ -2861,6 +2880,7 @@ function InitializeCluster(cluster,locationGroups,groupName) {
         document.getElementById("helpButton")
                 .style.visibility = "visible";
         applyPendingFocus();
+        if (ON_PHONE) PhoneLayout.ready();
     });   
 }
 function ClearTree() {
@@ -3284,8 +3304,8 @@ async function createTree(userData) {
                     searchBoxLocation.value = "";
                     suggestionsDiv.style.display = "none";
                     centerOnPerson(loc.personId);
-                    MakeRoot(loc.personId, person.name);
                     Pinned_NodeId = loc.personId;
+                    MakeRoot(loc.personId, person.name);
                     console.log("Pinned_NodeId set to:", Pinned_NodeId);
                     HideAttachments();
                     displayNodeInfo(loc.personId);
@@ -3641,6 +3661,7 @@ async function createTree(userData) {
             clickTimer = null;
         }
         hideAttachmentPreview(); 
+        if (ON_PHONE) canvasPos = params.pointer.canvas;     // a tap has no mouse movement before it
         if (inRect(lifePanelRect, params.pointer && params.pointer.DOM)) return;   // the life card, not the tree behind it
         clickTimer = setTimeout(() => {
             if (params.nodes.length > 0) {
@@ -3656,12 +3677,13 @@ async function createTree(userData) {
                 HideAttachments();
                 displayNodeInfo(nodeId);
                 displayPinIndicator(true);
+                if (ON_PHONE) phoneKeepVisible(nodeId);
                 if (isAdmin()) {
             //        showNodeOptionsMenu(nodeId, params.pointer.DOM);
                 }
  //               displayMigrationMap(nodeId);
             }
-            else if (params.edges.length > 0) {
+            else if (params.edges.length > 0 && !ON_PHONE) {
                 // ----------------------------------------------------------
                 // ------------- Single Click on an Edge ---------------------
                 // ----------------------------------------------------------   
@@ -3681,6 +3703,8 @@ async function createTree(userData) {
                 // No node was clicked - check if a cluster was clicked
                 const clickPos = params.pointer.canvas;
                 let activeclusterID = Birth_Cluster.insideClusters(canvasPos.x, canvasPos.y);
+                // on a phone a tap beside an open card just closes it
+                if (ON_PHONE && PhoneLayout.state() !== "closed") activeclusterID = null;
 
                 if (activeclusterID != null) {
                 // ---------------------------------------------------------
@@ -3696,16 +3720,7 @@ async function createTree(userData) {
                     // ---------------- Clicked on Empty Space ----------------------   
                     // --------------------------------------------------------------   
                     console.log("No node or cluster clicked - clearing selection");
-                    Pinned_NodeId = null;
-                    clearLifeHover();
-                    displayPinIndicator(false);
-                    HideAttachments();
-                    const contextDisplay = document.getElementById('contextDisplay');
-                    contextDisplay.innerHTML = '<p style="color: #999; font-size: 12px;">Hover over a person or cluster to view their information here ... Click on a node or cluster to pin the information, Click on open space to release</p>';
-                    hideMap();
-                    HideAttachments();
-                    hideNodeOptionsMenu();
-                    suggestionsDiv.style.display = "none";
+                    releasePin();
                 }
             }
             network.redraw();   // the lifetime view follows the pinned person
@@ -3722,6 +3737,7 @@ async function createTree(userData) {
         if (params.nodes.length === 1 ) {
             const nodeId = params.nodes[0];
             const node = nodes.get(nodeId);
+            Pinned_NodeId = nodeId;
             MakeRoot(nodeId, node.Name);
             HideAttachments();
             displayNodeInfo(nodeId);
@@ -3898,7 +3914,7 @@ async function createTree(userData) {
             // -------- Clusters turned on, Draw Clusters--------
             // --------------------------------------------------
         //    let activeCluster = null;
-            let activeCluster = Birth_Cluster.insideClusters(canvasPos.x, canvasPos.y);
+            let activeCluster = ON_PHONE ? null : Birth_Cluster.insideClusters(canvasPos.x, canvasPos.y);
             if (BirthclustersEnabled) {
 //                Birth_Cluster.Draw(ctx, groupColors,null);
                 // ---------------------------------------------------
@@ -4006,6 +4022,14 @@ async function createTree(userData) {
 //------------------------------- END OF MAIN FUNCTION ------------------------------
 // ----------------------------------------------------------------------------------
 function centerTree(network, nodes, container) {
+    // a narrow screen cannot show the whole tree readably: start with the root and the people next to them
+    if (ON_PHONE && nodes.get(rootNodeId)) {
+        const ids = [rootNodeId, ...(dataJSON.parents_of[rootNodeId] || []), ...(spouses_of[rootNodeId] || [])].filter(id => nodes.get(id));
+        const placed = network.getPositions(ids);
+        const view = PhoneLayout.openingView(ids.map(id => placed[id]), container.clientWidth, boxWidth);
+        network.moveTo({ position: { x: view.x, y: view.y }, scale: view.scale, offset: phoneOffset(Pinned_NodeId === rootNodeId), animation: true });
+        return;
+    }
 
     const bounds = computeBounds(nodes.get());
     const center = computeCenter(bounds);
@@ -5077,10 +5101,13 @@ function RenderNodeAttachments(nodeId) {
         if (shortBio) {
             const ext = (shortBio.filename || '').split('.').pop().toLowerCase();
             slot.innerHTML = `<div class="shortBioHeading"><span><i class="fa-solid fa-file-lines"></i> Short Bio</span><span class="shortBioHint">click the preview to read it</span></div>${BuildAttachmentRow(shortBio, nodeId, shortBio.name || shortBio.filename, ext, '')}`;
+            if (ON_PHONE) slot.querySelector('.shortBioHeading').insertAdjacentHTML('afterend', '<button type="button" id="shortBioRead"><i class="fa-solid fa-book-open"></i> Read the Short Bio</button>');
             BuildListenersForAttachmentButtons([shortBio], nodeId, slot);
             const thumb = slot.querySelector('.attachment-thumb');
             const open = slot.querySelector('.open-btn');
             if (thumb && open) { thumb.style.cursor = 'pointer'; thumb.title = 'Open the Short Bio'; thumb.addEventListener('click', () => open.click()); }
+            const read = slot.querySelector('#shortBioRead');
+            if (read && open) read.addEventListener('click', () => open.click());
         }
     }
 
@@ -5116,7 +5143,7 @@ function BuildAttachmentRow(att, ID, displayName,ext,html) {
     const thumbHref = thumbName
         ? withToken(`${API_BASE_URL}/thumbnail/${encodeURIComponent(userName)}/${encodeURIComponent(thumbName)}`) : "";
 
-    const adminButtons = userRole === "admin" ? `
+    const adminButtons = isAdmin() ? `
                 <button class="edit-btn" 
                     data-name="${att.name || att.filename}" 
                     data-id="${att.uploadedAt}" title="Edit name">
@@ -5176,7 +5203,7 @@ function BuildAttachmentRow(att, ID, displayName,ext,html) {
             <button class="open-btn"
                 data-url="${viewHref}"
                 data-tnurl="${thumbHref}"
-                data-type="${ext}" title="Open">
+                data-type="${ext}" data-title="${escHtml(displayName)}" title="Open">
                 <i class="fa-solid fa-eye"></i>
             </button>
             <button class="download-btn"
@@ -5203,7 +5230,7 @@ function BuildListenersForAttachmentButtons(attachments,ID,root = document) {
             console.log("Opening attachment - Event listener: ", btn.dataset.url, btn.dataset.type);
             const url = btn.dataset.url;
             const type = btn.dataset.type;
-            OpenAttachmentInNewTab(url, type);
+            OpenAttachmentInNewTab(url, type, btn.dataset.title);
         });
 
         // hover preview (replace previous handlers to avoid duplicate bindings)
@@ -5413,8 +5440,14 @@ function findAttachment(nodeInformation, filename, Sid) {
     return null; // no match found
 }
   
-function OpenAttachmentInNewTab(url, type) {
+function OpenAttachmentInNewTab(url, type, title) {
     if (!url) return;
+    // phones: read PDFs inside the app (many phone browsers would only download them)
+    if (ON_PHONE && type.includes("pdf")) {
+        const who = Pinned_NodeId != null && nodes.get(Pinned_NodeId);
+        PhoneLayout.openPdf(url, who && who.Name ? `${who.Name} - ${title}` : title);
+        return;
+    }
 
     console.log("Opening attachment :", url, type  );
     if (type.includes("jpg") || type.includes("jpeg") || type.includes("png") || type.includes("gif") || type.includes("image/")) {
@@ -5765,11 +5798,26 @@ function centerOnPerson(personId) {
   const nodeId = personId;
   if (network.body.nodes[nodeId]) {
     network.focus(nodeId, {
-      scale: 0.75,
+      scale: ON_PHONE ? 0.45 : 0.75,
+      offset: ON_PHONE ? phoneOffset(true) : { x: 0, y: 0 },
       animation: { duration: 500, easingFunction: "easeInOutQuad" }
     });
     network.selectNodes([nodeId]);
   }
+}
+// How far to shift a view so its centre lands in the part of the tree the card leaves showing.
+function phoneOffset(cardOpen) {
+    const hidden = PhoneLayout.covered(cardOpen);
+    return { x: -hidden.right / 2, y: -hidden.bottom / 2 };
+}
+// After a tap: move the tree only if the card (or the search bar) now hides the person.
+function phoneKeepVisible(id) {
+    const view = network.canvas.frame.canvas, hidden = PhoneLayout.covered();
+    const at = network.canvasToDOM(network.getPositions([id])[id]);
+    const halfW = boxWidth * network.getScale() / 2, halfH = boxHeight * network.getScale() / 2;
+    const inView = at.x - halfW > 0 && at.x + halfW < view.clientWidth - hidden.right && at.y - halfH > 70 && at.y + halfH < view.clientHeight - hidden.bottom;
+    if (inView && network.getScale() >= 0.3) return;
+    centerOnPerson(id);
 }
 function estimateAllBirthYears() {
     const updates = [];
@@ -6283,7 +6331,14 @@ function DrawTimeline(ctx, network) {
             ctx.textAlign = "center";
             ctx.fillStyle = "black";
     //        ctx.fillText(year, xNetwork, bounds.bottom - .05* height);
-            ctx.fillText(year, screenX, screenY - 20);
+            if (ON_PHONE) {      // sharp phone screens: size in screen points, and stay above the card
+                const dpr = window.devicePixelRatio || 1;
+                ctx.font = `${13 * dpr}px Arial`;
+                const shownH = network.canvas.frame.canvas.clientHeight - PhoneLayout.covered().bottom;
+                ctx.fillText(year, screenX, (shownH * 0.95 - 24) * dpr);
+            } else {
+                ctx.fillText(year, screenX, screenY - 20);
+            }
             ctx.restore();
             // --------------------------------------------------------------------------------
         }
@@ -6761,7 +6816,10 @@ function drawHistoryStrip(ctx, yearToNetworkX) {
     const dpr = window.devicePixelRatio || 1;
     const t = ctx.getTransform();
     const pxPerYear = (xSpacingBetweenLines / yearsPerXSpacing) * network.getScale();
-    const viewW = cv.clientWidth, viewH = cv.clientHeight;
+    const hidden = ON_PHONE ? PhoneLayout.covered() : { right: 0, bottom: 0 };
+    // beside the card, or with it half open or more, there is no room: push it down to a peek to see the timeline
+    if (hidden.right || hidden.bottom > cv.clientHeight * 0.35) { hideHistoryTip(); return; }
+    const viewW = cv.clientWidth - hidden.right, viewH = cv.clientHeight - hidden.bottom;
     const toX = (year) => (t.a * yearToNetworkX(year) + t.e) / dpr;     // CSS pixels
 
     ctx.save();
@@ -6786,8 +6844,10 @@ function drawHistoryStrip(ctx, yearToNetworkX) {
         const faded = !!focus && !it.inLife;
         const labelW = ctx.measureText(text).width;
         const tx = it.point ? xr + 4 : Math.max(xl + 4, 4);
-        const right = Math.max(xr, tx + labelW);
-        if (right < 0 || xl > viewW) return;                            // nothing of it is on screen
+        if ((it.point ? tx + labelW : xr) < 0 || xl > viewW) return;    // scrolled off: its name goes with it
+        // nearly gone, with no room left for the name: leave it off rather than write over the next event
+        const label = !it.point && xl < 0 && tx + labelW > xr ? "" : text;
+        const right = label ? Math.max(xr, tx + labelW) : xr;
 
         ctx.fillStyle = HistoryEvents.categoryColor(e.category, faded ? 0.15 : focus ? 0.65 : 0.5);
         ctx.strokeStyle = HistoryEvents.categoryColor(e.category, faded ? 0.3 : 0.9);
@@ -6805,9 +6865,9 @@ function drawHistoryStrip(ctx, yearToNetworkX) {
         ctx.lineJoin = "round";
         ctx.lineWidth = 3;
         ctx.strokeStyle = "rgba(255,255,255,0.85)";                     // halo so a label stays readable over the tree
-        ctx.strokeText(text, tx, y + laneH / 2 + 0.5);
+        ctx.strokeText(label, tx, y + laneH / 2 + 0.5);
         ctx.fillStyle = faded ? "rgba(30,30,30,0.4)" : "rgba(30,30,30,0.9)";
-        ctx.fillText(text, tx, y + laneH / 2 + 0.5);
+        ctx.fillText(label, tx, y + laneH / 2 + 0.5);
         historyHits.push({ x: Math.min(xl, tx), y, w: right - Math.min(xl, tx), h: laneH, event: e,
             note: it.note ? focus.name + ": " + it.note : "" });
     });
@@ -7227,6 +7287,7 @@ async function startApp() {
     });
     const authBtn = document.getElementById("authButton");
     if (authBtn) authBtn.addEventListener("click", onAuthButton);
+    if (ON_PHONE) PhoneLayout.init({ unpin: releasePin, redraw: () => { if (network) network.redraw(); } });
     document.getElementById("coverageBtn").addEventListener("click", () => setCoverageOn(!coverageOn));
     document.getElementById("coveragePanel").addEventListener("click", onCoverageClick);
 
