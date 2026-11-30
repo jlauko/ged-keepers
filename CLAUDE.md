@@ -280,6 +280,22 @@ first, show one zoom level earlier and carry their age; outside it only major ev
   :4000 and the docs on :8000; log in as `lauko` / `adminpw`. Browsers cache `index.html`, so open it with a
   throwaway query string (`index.html?fresh=1`) after edits.
 
+### Research coverage view (Nov 2026)
+A "Research coverage" button beside World events (everyone sees it; off by default, remembered in
+`localStorage` `ft_coverage`). It colours every box by what `NodeInfo` holds for that person and opens a panel
+listing the **root person's** ancestors generation by generation, with a button to switch to a partner's side
+(their ancestors are not part of the root's).
+- Rules (pure, tested: `test/coverage.test.js`) are in `docs/coverage.js`: **Short Bio** = an attachment named
+  exactly "Short Bio"; **Other material** = any other attachment, biography, key facts or short description;
+  **Nothing yet** otherwise. An ancestor reachable twice counts once, in the nearer generation; "may be living" =
+  born under 100 years ago with no death recorded.
+- UI in `index.html` (`refreshCoverage`, `drawCoverageLayer`, `coverageGoTo`): picking a name pins and centres
+  them, raising Generations first if they are off the canvas. Colour is always paired with a symbol. If the
+  documents fail to load it says so (never "nobody has any"). The lifetime card is kept clear of the panel
+  (`coverageInset`).
+- The tree's root is identified by id (`updateTree` falls back to the name only if the id is unknown), so two
+  people with the same name can each be the root.
+
 ### Guided tour (the ? button)
 `docs/TourEngine.js` + `startGuidedTour()` in `docs/index.html`. One full-page dimming
 canvas with a spotlight on the step's target (element or person), a bubble, Skip/Esc/arrow

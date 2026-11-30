@@ -929,6 +929,73 @@ body.tourRevealAdmin #addAttachment { display: inline-flex !important; }
 #historyTip .historyTipAge { margin-top: 3px; font-weight: bold; color: #7a5200; }
 #historyTip div { white-space: pre-line; }      /* residence records are listed one per line */
 
+/* ---------------- Research coverage ---------------- */
+#coverageBtn {
+    position: fixed;
+    top: 18px;
+    left: 262px;             /* beside the World events button */
+    z-index: 9999;
+    padding: 5px 12px;
+    font-size: 12px;
+    font-weight: bold;
+    color: #333;
+    background: #fff;
+    border: 1px solid #bbb;
+    border-radius: 5px;
+    cursor: pointer;
+    box-shadow: 0 1px 4px rgba(0,0,0,.15);
+}
+#coverageBtn:hover { background: #f0f6ff; border-color: #5d9cec; }
+#coverageBtn.on { background: #e8f1fd; border-color: #5d9cec; color: #1d4f91; }
+#coveragePanel {
+    position: fixed;
+    top: 124px;              /* below the corner buttons */
+    left: 15px;
+    width: 330px;
+    max-height: calc(100vh - 270px);   /* leaves the timeline and its labels clear */
+    min-height: 160px;
+    display: none;
+    flex-direction: column;
+    z-index: 9000;
+    font-size: 12px;
+    color: #0b0b0b;
+    background: #fcfcfb;
+    border: 1px solid #c9c8c2;
+    border-radius: 8px;
+    box-shadow: 0 4px 16px rgba(0,0,0,.18);
+}
+.covHead { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; font-size: 14px; border-bottom: 1px solid #e1e0d9; }
+#coverageClose { border: none; background: none; cursor: pointer; font-size: 14px; color: #52514e; }
+#coverageBody { overflow-y: auto; padding: 8px 10px; }
+.covWho { color: #52514e; }
+.covTotal { font-size: 13px; margin: 4px 0 6px; }
+.covSwitch { margin: 5px 0 2px; color: #52514e; }
+.covTotal b { font-size: 20px; }
+.covLegend { display: flex; flex-wrap: wrap; gap: 4px 10px; color: #52514e; margin-bottom: 8px; }
+.covLegend > span, .covCounts > span { display: inline-flex; align-items: center; gap: 4px; }
+.cov-bio { --cov: #0ca30c; --covInk: #fff; }
+.cov-docs { --cov: #fab219; --covInk: #0b0b0b; }
+.cov-none { --cov: #d03b3b; --covInk: #fff; }
+.cov-absent { --cov: #e1e0d9; --covInk: #52514e; }
+.covKey { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 15px; height: 15px; border-radius: 50%; font-size: 10px; font-weight: bold; background: var(--cov); color: var(--covInk); vertical-align: -3px; }
+.covGen { border-top: 1px solid #e1e0d9; }
+.covGenHead { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; width: 100%; padding: 6px 0; border: none; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.covGenHead:hover .covGenName { color: #1d4f91; }
+.covGenName { font-weight: bold; }
+.covGenKnown { color: #52514e; font-variant-numeric: tabular-nums; }
+.covBar { grid-column: 1 / -1; display: flex; gap: 2px; height: 8px; border-radius: 4px; overflow: hidden; }
+.covBar i { flex-basis: 0; min-width: 3px; background: var(--cov); }
+.covCounts { grid-column: 1 / -1; display: flex; gap: 12px; color: #52514e; font-variant-numeric: tabular-nums; }
+.covPeople { padding: 0 0 6px 8px; }
+.covPerson { display: flex; gap: 7px; align-items: flex-start; width: 100%; padding: 4px 4px; border: none; border-radius: 4px; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.covPerson:hover { background: #eef6ff; }
+.covPerson .covKey { margin-top: 1px; }
+.covYears, .covNote { color: #52514e; }
+.covLiving { font-size: 10px; color: #52514e; border: 1px solid #c3c2b7; border-radius: 8px; padding: 0 5px; }
+.covHas { display: block; color: #52514e; font-size: 11px; overflow-wrap: anywhere; }
+.covDone { color: #52514e; font-style: italic; }
+.covNote { font-size: 11px; margin-top: 8px; }
+
 /* Marriages and residences inside the Edit Details form */
 .lifeList { margin-bottom: 8px; max-height: 150px; overflow-y: auto; }
 .lifeItem { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13px; padding: 3px 0; border-bottom: 1px solid #f0f0f0; }

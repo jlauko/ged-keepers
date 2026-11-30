@@ -17,11 +17,12 @@
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"> </script>
     <script src="config.js?v=20260831"></script>
     <script src="historyEvents.js?v=20261204"></script>
+    <script src="coverage.js?v=20261201"></script>
     <script src="https://cdn.jsdelivr.net/npm/exif-js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 
     <!-- Bump ?v= whenever styles.css / evidence.css change, so browsers refetch. -->
-    <link rel="stylesheet" href="styles.css?v=20261206">
+    <link rel="stylesheet" href="styles.css?v=20261207">
     <link rel="stylesheet" href="evidence.css?v=20260831">
 
     <!-- FontAwesome CDN -->
@@ -52,6 +53,13 @@
 
 <!-- World events strip on the timeline (wars, the Depression, inventions...). On by default; remembered per browser. -->
 <button id="historyEventsBtn" class="on" aria-pressed="true" title="Show or hide world events (wars, the Depression, inventions...) along the timeline">World events</button>
+
+<!-- Research coverage: colours each box by what has been written about the person, and lists the gaps by generation. -->
+<button id="coverageBtn" aria-pressed="false" title="Show which ancestors have a Short Bio, which have other material and which have nothing yet">Research coverage</button>
+<div id="coveragePanel">
+    <div class="covHead"><b>Research coverage</b><button type="button" id="coverageClose" title="Close" aria-label="Close research coverage">&#10005;</button></div>
+    <div id="coverageBody"></div>
+</div>
 
 <!-- Admin-only: import a new .ged export. Hidden for viewers via renderAuthUI(). -->
 <button id="gedImportButton" style="display:none;" title="Upload a new GEDCOM export and preview what would change">Import GEDCOM</button>
@@ -598,6 +606,19 @@ let historyHits = [];            // boxes drawn in the last frame (canvas CSS pi
 let historyHoverBound = false;
 let historyMouse = null;        // last mouse position over the canvas (CSS pixels), to keep the tooltip honest after a redraw
 
+// Research coverage view (rules in coverage.js). Off by default; remembered per browser.
+let coverageOn = false;
+try { coverageOn = localStorage.getItem("ft_coverage") === "on"; } catch (e) { /* private mode: keep the default */ }
+let nodeInfoState = "loading";   // "ok" once the documents have arrived; "failed" must not look like "nobody has any"
+let coverageRoot = null;         // whose ancestors the panel last listed
+let coverageOpen = null;         // generations whose gap lists are open (null: pick the nearest with a gap)
+let coverageAll = false;         // also list generations older than the first eight
+const COVERAGE_STYLE = {
+    bio:  { color: "#0ca30c", tint: "#dcf3dc", ink: "#ffffff", glyph: "\u2713", label: "Short Bio" },
+    docs: { color: "#fab219", tint: "#fdefc9", ink: "#0b0b0b", glyph: "\u25D0", label: "Other material" },
+    none: { color: "#d03b3b", tint: "#fbe3e3", ink: "#ffffff", glyph: "?", label: "Nothing yet" },
+};
+
 // Lifetime view: follows the person under the mouse, otherwise the pinned one.
 let lifeHoverId = null;          // person being shown because the mouse rested on them
 let lifePendingId = null, lifeShowTimer = null, lifeHideTimer = null;
@@ -903,16 +924,20 @@ async function loadNodeInformation(userData) {
  
         if (response.ok) {
             nodeInformation = await response.json();
+            nodeInfoState = "ok";
             console.log("Node Bio Information loaded: (nodeInformation)", nodeInformation);
         }
         else {
             console.log(`No node information file, filename: ${userName} `);
             nodeInformation = {};
+            nodeInfoState = "failed";
         }
     } catch (err) {
         console.log(`No node information file, filename: ${userName} `);
         nodeInformation = {};
+        nodeInfoState = "failed";
     }
+    refreshCoverage();
     // cycle through the information
     // any node or cluster with attachments, cache the primary attachment preview
     let needsupdate = false;
@@ -2289,6 +2314,7 @@ async function UpdateIndividualNode(nodeId, bioData) {
         });
         if (response.ok) {
             console.log("Success saving Node Information");
+            setTimeout(refreshCoverage, 0);   // after the caller has updated its copy
             return response;
         } else if (response.status === 401 || response.status === 403) {
             handleAuthExpired();
@@ -2601,6 +2627,13 @@ function startGuidedTour(rootNodeId) {
         },
         {
             type: "dom",
+            element: "#coverageBtn",
+            title: "Research coverage",
+            text: `Colours each box by what has been written: a <b>Short Bio</b>, other material, or nothing yet. A panel counts the root person's ancestors generation by generation, and can switch to their partner's side; pick a name there to go to them.`,
+            position: "right"
+        },
+        {
+            type: "dom",
             element: "#authButton",
             title: "Logging in and out",
             text: `Anyone with the view password can browse. The editor password unlocks the editing tools you just saw.`,
@@ -2848,9 +2881,12 @@ function updateTree() {
 
     const visited = new Set();
     
-    rootNodeId = Object.keys(dataJSON.individuals).find( 
-        id => dataJSON.individuals[id].name === rootName 
-    );
+    // The id says who the root is. Only fall back to the name if that id is not in the tree.
+    if (!dataJSON.individuals[rootNodeId]) {
+        rootNodeId = Object.keys(dataJSON.individuals).find(
+            id => dataJSON.individuals[id].name === rootName
+        );
+    }
 
     const edgesupdates = []; 
 
@@ -3000,6 +3036,7 @@ function updateTree() {
 //    console.log(`Finished arranging ancestors # nodes = `, nodes.length);
     RecordPositions();
     network.redraw();
+    refreshCoverage();
 //    console.log('current nodes in network 7:', nodes.get());
 } // end of updateTree function
 
@@ -3290,9 +3327,7 @@ async function createTree(userData) {
                     rootBox.value = match.name;
                     // this is where a call to update tree with new root would go, for now we just center on the person
                     rootName = match.name
-                    rootNodeId = Object.keys(dataJSON.individuals).find( 
-                        id => dataJSON.individuals[id].name === rootName 
-                        );
+                    rootNodeId = match.id;
                     MakeRoot(rootNodeId, match.name);
                     Pinned_NodeId = rootNodeId;
                     console.log("Pinned_NodeId set to:", Pinned_NodeId);
@@ -3920,6 +3955,7 @@ async function createTree(userData) {
 
         if (nodes.length === 0) return; // no nodes to draw
 
+        if (coverageOn) drawCoverageLayer(ctx);   // recolours the boxes; photos and text go on top
         drawNodeAttachments(ctx);
         drawNodeText(ctx);
 
@@ -6258,6 +6294,159 @@ function DrawTimeline(ctx, network) {
         drawHistoryStrip(ctx, (year) => rootPos + ((rootYear - year) / yearsPerXSpacing) * xSpacingBetweenLines);
     }
 }
+//----------------------------------------------------Research coverage---------------
+function setCoverageOn(on) {
+    coverageOn = on;
+    try { localStorage.setItem("ft_coverage", on ? "on" : "off"); } catch (e) { /* not remembered */ }
+    refreshCoverage();
+    if (typeof network !== "undefined" && network) network.redraw();
+}
+
+// How far in from the left of the canvas something drawn from height y downward must start to clear the panel
+// (0 when the panel is closed, ends above y, or leaves no room before rightEdge).
+function coverageInset(y, rightEdge) {
+    const panel = document.getElementById("coveragePanel");
+    if (!coverageOn || !panel || panel.style.display === "none") return 0;
+    const p = panel.getBoundingClientRect(), c = network.canvas.frame.canvas.getBoundingClientRect();
+    const inset = p.right - c.left + 6;
+    return p.bottom - c.top > y && rightEdge > inset + 60 ? inset : 0;
+}
+
+// Colours every box on the canvas by what has been written about that person.
+function drawCoverageLayer(ctx) {
+    if (!window.Coverage || nodeInfoState !== "ok") return;
+    nodes.forEach((node) => {
+        const box = network.getBoundingBox(node.id);
+        if (!box) return;
+        const st = COVERAGE_STYLE[Coverage.statusOf(nodeInformation[node.id])];
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(box.left, box.top, box.right - box.left, box.bottom - box.top);
+        ctx.fillStyle = st.tint;
+        ctx.fill();
+        ctx.lineWidth = 7;
+        ctx.strokeStyle = st.color;
+        if (node.shapeProperties && node.shapeProperties.borderDashes) ctx.setLineDash([18, 10]);
+        ctx.stroke();
+        const x = box.right - 24, y = box.bottom - 24;     // a symbol too, so colour is never the only cue
+        ctx.beginPath();
+        ctx.arc(x, y, 17, 0, 2 * Math.PI);
+        ctx.fillStyle = st.color;
+        ctx.fill();
+        ctx.fillStyle = st.ink;
+        ctx.font = "bold 22px Arial";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(st.glyph, x, y + 1);
+        ctx.restore();
+    });
+}
+
+const coverageKey = (status) => `<span class="covKey cov-${status}">${COVERAGE_STYLE[status].glyph}</span>`;
+
+// The panel: ancestors of the root, generation by generation, with the people still to be written up.
+function refreshCoverage() {
+    const panel = document.getElementById("coveragePanel");
+    const btn = document.getElementById("coverageBtn");
+    if (!panel || !btn) return;
+    btn.classList.toggle("on", coverageOn);
+    btn.setAttribute("aria-pressed", String(coverageOn));
+    const root = dataJSON && dataJSON.individuals ? dataJSON.individuals[rootNodeId] : null;
+    panel.style.display = coverageOn && root && window.Coverage ? "flex" : "none";
+    if (panel.style.display === "none") return;
+    const body = document.getElementById("coverageBody");
+    if (nodeInfoState !== "ok") {
+        body.innerHTML = nodeInfoState === "failed"
+            ? "<p>The documents could not be loaded, so coverage cannot be shown. Reload the page to try again.</p>"
+            : "<p>Loading documents&hellip;</p>";
+        return;
+    }
+    const summary = Coverage.summarize(rootNodeId, dataJSON, nodeInformation);
+    if (coverageRoot !== rootNodeId) { coverageRoot = rootNodeId; coverageOpen = null; coverageAll = false; }
+    if (coverageOpen === null) {
+        const first = summary.rows.find((r) => r.people.some((p) => p.status !== "bio" && !p.living));
+        coverageOpen = new Set(first ? [first.gen] : []);
+    }
+    const t = summary.totals;
+    let html = `<div class="covWho">Ancestors of <b>${escHtml(root.name)}</b></div>`;
+    // a partner's ancestors are not part of this person's, so offer them in one click
+    const partners = (spouses_of[rootNodeId] || []).filter((id) => dataJSON.individuals[id]);
+    if (partners.length) {
+        html += `<div class="covSwitch">Switch to ${partners.map((id) => `<button type="button" class="editsBtn" data-root="${escHtml(id)}" title="Re-draw the tree from this partner and count their ancestors">${escHtml(dataJSON.individuals[id].name)}</button>`).join(" ")}</div>`;
+    }
+    if (!t.people) {
+        body.innerHTML = html + "<p>No ancestors are recorded for this person.</p>";
+        return;
+    }
+    html += `<div class="covTotal"><b>${t.bio}</b> of ${t.people} ancestors in the tree have a Short Bio</div>`;
+    html += `<div class="covLegend">${["bio", "docs", "none"].map((s) => `<span>${coverageKey(s)} ${COVERAGE_STYLE[s].label} (${t[s]})</span>`).join("")}<span><span class="covKey cov-absent"></span> Not in the tree</span></div>`;
+    const SHOWN = 8;
+    (coverageAll ? summary.rows : summary.rows.slice(0, SHOWN)).forEach((r) => {
+        const known = r.people.length;
+        const open = coverageOpen.has(r.gen);
+        const seg = (n, cls, text) => (n ? `<i class="cov-${cls}" style="flex-grow:${n}" title="${n} ${text}"></i>` : "");
+        html += `<div class="covGen"><button type="button" class="covGenHead" data-toggle="${r.gen}" aria-expanded="${open}">
+            <span class="covGenName">${open ? "&#9662;" : "&#9656;"} ${r.label}</span><span class="covGenKnown">${known.toLocaleString()} of ${r.places.toLocaleString()} in tree</span>
+            <span class="covBar">${seg(r.counts.bio, "bio", "with a Short Bio")}${seg(r.counts.docs, "docs", "with other material")}${seg(r.counts.none, "none", "with nothing yet")}${seg(r.places - known, "absent", "not in the tree")}</span>
+            <span class="covCounts">${["bio", "docs", "none"].map((s) => `<span>${coverageKey(s)} ${r.counts[s]}</span>`).join("")}</span></button>`;
+        if (open) {
+            const gaps = r.people.filter((p) => p.status !== "bio");
+            html += gaps.length ? `<div class="covPeople">${gaps.map((p) => `<button type="button" class="covPerson" data-person="${escHtml(p.id)}" data-gen="${r.gen}">
+                ${coverageKey(p.status)}<span><b>${escHtml(p.name)}</b> <span class="covYears">${p.born || "?"}&ndash;${p.died || (p.living ? "" : "?")}</span>${p.living ? ' <span class="covLiving">may be living</span>' : ""}${p.material.length ? `<span class="covHas">has: ${escHtml(p.material.join(", "))}</span>` : ""}</span></button>`).join("")}</div>`
+                : `<div class="covPeople covDone">Everyone here has a Short Bio.</div>`;
+        }
+        html += "</div>";
+    });
+    if (!coverageAll && summary.rows.length > SHOWN) {
+        const more = summary.rows.length - SHOWN;
+        html += `<button type="button" class="editsBtn" data-older="1">Show ${more} older generation${more === 1 ? "" : "s"}</button>`;
+    }
+    html += `<div class="covNote">Pick a name to go to that person. Boxes in the tree are coloured the same way. Someone who is an ancestor twice over is counted once.</div>`;
+    const scroll = body.scrollTop;
+    body.innerHTML = html;
+    body.scrollTop = scroll;
+}
+
+// Re-draw the tree from someone else and list their ancestors.
+function coverageSwitchRoot(id) {
+    const person = dataJSON.individuals[id];
+    if (!person) return;
+    rootNodeId = id;
+    rootName = person.name;
+    rootBox.value = person.name;
+    maxGenBox.dispatchEvent(new Event("change"));   // the same redraw Make Root does
+}
+
+// Pin and centre someone from the list, showing more generations first if they are off the canvas.
+function coverageGoTo(id, gen) {
+    const pin = () => {
+        if (!nodes.get(id)) return;
+        Pinned_NodeId = id;
+        HideAttachments();
+        displayNodeInfo(id);
+        displayPinIndicator(true);
+        centerOnPerson(id);
+        network.redraw();
+    };
+    if (nodes.get(id)) { pin(); return; }
+    maxGenBox.value = Math.max(gen, maxGenerations);
+    maxGenBox.dispatchEvent(new Event("change"));   // redraws the tree with that many generations
+    setTimeout(pin, 1200);                          // after the redraw has finished moving
+}
+
+function onCoverageClick(ev) {
+    const hit = ev.target.closest("button");
+    if (!hit) return;
+    if (hit.id === "coverageClose") setCoverageOn(false);
+    else if (hit.dataset.toggle) {
+        const gen = Number(hit.dataset.toggle);
+        if (coverageOpen.has(gen)) coverageOpen.delete(gen); else coverageOpen.add(gen);
+        refreshCoverage();
+    } else if (hit.dataset.older) { coverageAll = true; refreshCoverage(); }
+    else if (hit.dataset.root) coverageSwitchRoot(hit.dataset.root);
+    else if (hit.dataset.person) coverageGoTo(hit.dataset.person, Number(hit.dataset.gen));
+}
+
 //----------------------------------------------------World events strip--------------
 function setHistoryEventsOn(on) {
     historyEventsOn = on;
@@ -6416,7 +6605,7 @@ function roundedRect(ctx, x, y, w, h, r) {
 }
 
 // The towns lived in, one coloured segment each, on the same year scale as the life bar above.
-function drawResidenceRow(ctx, homes, toX, y, h, viewW) {
+function drawResidenceRow(ctx, homes, toX, y, h, viewW, minX) {
     const colours = [["#cfe3f7", "#4a7fb5"], ["#d6eed3", "#4f8f4a"], ["#fde5b4", "#b9821c"], ["#ead7f2", "#8a5aa8"],
                      ["#f8d2d2", "#b25a5a"], ["#d0eeed", "#3f8f8c"], ["#e7e0c8", "#8a7b45"], ["#dcdef6", "#5a62a8"]];
     const byTown = new Map();                         // a town keeps its colour if the person moves back
@@ -6435,7 +6624,7 @@ function drawResidenceRow(ctx, homes, toX, y, h, viewW) {
         ctx.strokeStyle = line;
         ctx.lineWidth = 1;
         ctx.strokeRect(xl + 0.5, y + 0.5, Math.max(w - 1, 1), h - 1);
-        const seen = Math.max(xl, 0), end = Math.min(xr, viewW);      // label the part on screen, only if it fits
+        const seen = Math.max(xl, minX), end = Math.min(xr, viewW);   // label the part on screen, only if it fits
         if (ctx.measureText(s.town).width + 6 <= end - seen) {
             ctx.fillStyle = "#222";
             ctx.fillText(s.town, (seen + end) / 2, y + h / 2 + 0.5);
@@ -6472,8 +6661,9 @@ function drawLifetimeLayer(ctx) {
                 if (br.y > bottom - height - 6 && tl.y < bottom && br.x > xl && tl.x < xr) barY = 150 + height - laneH - homesH;
             }
             const iconY = barY - LEAD - R;
+            const minX = coverageInset(barY + laneH + homesH - height, xr);   // keep clear of the coverage panel
             const shown = marks.map((m) => ({ m, tx: toX(m.year + 0.5) })).filter((o) => Number.isFinite(o.tx) && o.tx > -R && o.tx < viewW + R);
-            const centres = HistoryEvents.spread(shown.map((o) => o.tx), STEP, R + 3, viewW - R - 3);
+            const centres = HistoryEvents.spread(shown.map((o) => o.tx), STEP, minX + R + 3, viewW - R - 3);
 
             const dpr = window.devicePixelRatio || 1;
             ctx.save();
@@ -6485,10 +6675,10 @@ function drawLifetimeLayer(ctx) {
             ctx.font = "bold 12px Arial";
             ctx.textBaseline = "middle";
             const tw = ctx.measureText(text).width;
-            const tx = Math.max(6, Math.min(Math.max(xl + 6, 6), viewW - tw - 6));     // keep a long title on screen
+            const tx = Math.max(minX + 6, Math.min(Math.max(xl + 6, minX + 6), viewW - tw - 6));     // keep a long title on screen
 
             // a light card behind the bar and icons so they read clearly over the tree
-            const left = Math.max(0, Math.min(Math.max(xl, 0), tx, ...centres.map((c) => c - R)) - 6);
+            const left = Math.max(minX, Math.min(Math.max(xl, minX), tx, ...centres.map((c) => c - R)) - 6);
             const right = Math.min(viewW, Math.max(Math.min(xr, viewW), tx + tw, ...centres.map((c) => c + R)) + 6);
             const top = barY + laneH + homesH - height - 4;
             roundedRect(ctx, left, top, right - left, height + 8, 8);
@@ -6517,7 +6707,7 @@ function drawLifetimeLayer(ctx) {
                 event: { label: name, years: span, description: focus.unplacedDetail },
                 note: life.status === "died" ? "Lived about " + (life.end - life.birth) + " years" : "" });
 
-            if (homesH) drawResidenceRow(ctx, focus.homes, toX, barY + laneH + 2, laneH, viewW);
+            if (homesH) drawResidenceRow(ctx, focus.homes, toX, barY + laneH + 2, laneH, viewW, minX);
 
             shown.forEach((o, i) => {
                 const { m } = o, c = centres[i], st = MILESTONE_STYLE[m.type];
@@ -7037,6 +7227,8 @@ async function startApp() {
     });
     const authBtn = document.getElementById("authButton");
     if (authBtn) authBtn.addEventListener("click", onAuthButton);
+    document.getElementById("coverageBtn").addEventListener("click", () => setCoverageOn(!coverageOn));
+    document.getElementById("coveragePanel").addEventListener("click", onCoverageClick);
 
     const gedBtn = document.getElementById("gedImportButton");
     const gedInput = document.getElementById("gedImportFileInput");
