@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- legs trailing behind -->
+  <path d="M45 39 L56 50 L62 50 M40 41 L49 55 L55 56" fill="none" stroke="#e8711a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- raised wing with dark tips -->
+  <path d="M30 29 C33 16 44 7 60 4 C58 10 55 12 52 13 C55 15 55 17 52 19 C54 21 53 23 49 24 C47 30 42 33 36 33 Z" fill="#fff" stroke="#1c1c1c" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M60 4 C58 10 55 12 52 13 C55 15 55 17 52 19 C54 21 53 23 49 24 C49 17 52 9 60 4 Z" fill="#1c1c1c"/>
+  <!-- body and neck -->
+  <path d="M19 17 C27 17 27 27 31 30 C38 28 49 30 55 39 C47 45 34 46 27 40 C21 35 21 28 17 25 Z" fill="#fff" stroke="#1c1c1c" stroke-width="2.6" stroke-linejoin="round"/>
+  <!-- head, eye, beak -->
+  <circle cx="18" cy="19" r="7.5" fill="#fff" stroke="#1c1c1c" stroke-width="2.6"/>
+  <circle cx="17" cy="17.5" r="1.8" fill="#1c1c1c"/>
+  <path d="M12 18 L1 31 L14 24 Z" fill="#f08a24" stroke="#b85a0c" stroke-width="1.6" stroke-linejoin="round"/>
+  <!-- the bundle hanging from the beak -->
+  <path d="M5 29 L10 38" fill="none" stroke="#3b6fb0" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M11 36 C3 40 1 52 6 57 C11 62 21 61 23 53 C25 45 19 37 11 36 Z" fill="#8fc2f0" stroke="#27598f" stroke-width="2.6" stroke-linejoin="round"/>
+  <circle cx="13" cy="49" r="5" fill="#ffd9bd" stroke="#27598f" stroke-width="1.8"/>
+  <circle cx="11.4" cy="48" r="0.9" fill="#1c1c1c"/>
+  <circle cx="14.8" cy="48" r="0.9" fill="#1c1c1c"/>
+</svg>

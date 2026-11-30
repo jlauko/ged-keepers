@@ -123,3 +123,41 @@ test("events inside the life take lanes before major events outside it", () => {
     assert.strictEqual(placed[0].event.label, "Inside");
     assert.strictEqual(placed[0].lane, 0);
 });
+
+test("a life bar carries birth, marriage, children, arrival and death in time order", () => {
+    const life = { birth: 1884, end: 1965, status: "died", approx: false };
+    const own = [
+        { type: "ChildBirth", label: "Child: B", startYear: 1909 }, { type: "Residence", label: "x", startYear: 1910 },
+        { type: "Marriage", label: "Married A", startYear: 1904 }, { type: "ChildBirth", label: "Child: A", startYear: 1905 },
+        { type: "Immigration", label: "Immigration", startYear: 1900 }, { type: "Arrival", label: "Arrival", startYear: 1900 },
+        { type: "ChildBirth", label: "Child: late", startYear: 1990 }, { type: "Birth", label: "Born: here", startYear: 1884 },
+    ];
+    const m = H.milestonesFor(own, life);
+    assert.deepStrictEqual(m.map((x) => x.type + " " + x.year), ["Birth 1884", "Arrival 1900", "Marriage 1904", "ChildBirth 1905", "ChildBirth 1909", "Death 1965"]);
+    assert.strictEqual(m[0].label, "Born: here");
+    assert.strictEqual(m[m.length - 1].label, "Died");
+});
+
+test("a living person has no death mark, even if a stray death event exists", () => {
+    const life = { birth: 1960, end: 2026, status: "living", approx: false };
+    assert.deepStrictEqual(H.milestonesFor([{ type: "Death", label: "Died", startYear: 2000 }], life).map((x) => x.type), ["Birth"]);
+    assert.deepStrictEqual(H.milestonesFor([], null), []);
+});
+
+test("icons never overlap, stay near their year and keep their order", () => {
+    const centres = H.spread([100, 101, 101, 300], 40, 20, 600);
+    assert.strictEqual(centres[3], 300, "an uncrowded icon sits exactly on its year");
+    const crowd = centres.slice(0, 3);
+    assert.ok(crowd[1] - crowd[0] >= 40 && crowd[2] - crowd[1] >= 40);
+    assert.ok(Math.abs((crowd[0] + crowd[1] + crowd[2]) / 3 - 100.67) < 0.01, "a crowd fans out around its middle");
+    const many = H.spread(Array.from({ length: 12 }, (_, i) => 200 + i * 3), 40, 20, 900);
+    for (let i = 1; i < many.length; i++) assert.ok(many[i] - many[i - 1] >= 39.999);
+});
+
+test("icons are pushed back inside the edges, and merged groups do not collide", () => {
+    const left = H.spread([0, 5, 90], 40, 20, 600);
+    assert.deepStrictEqual(left, [20, 60, 100]);
+    const right = H.spread([590, 600], 40, 20, 600);
+    assert.deepStrictEqual(right, [560, 600]);
+    assert.deepStrictEqual(H.spread([], 40, 0, 100), []);
+});

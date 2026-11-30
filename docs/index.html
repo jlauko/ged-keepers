@@ -16,7 +16,7 @@
     <script src="https://unpkg.com/intro.js/minified/intro.min.js"> </script>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"> </script>
     <script src="config.js?v=20260831"></script>
-    <script src="historyEvents.js?v=20261130"></script>
+    <script src="historyEvents.js?v=20261201"></script>
     <script src="https://cdn.jsdelivr.net/npm/exif-js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 
@@ -567,6 +567,27 @@ try { historyEventsOn = localStorage.getItem("ft_history_events") !== "off"; } c
 let historyHits = [];            // boxes drawn in the last frame (canvas CSS pixels), used by the hover tooltip
 let historyHoverBound = false;
 let historyMouse = null;        // last mouse position over the canvas (CSS pixels), to keep the tooltip honest after a redraw
+
+// Lifetime view: follows the person under the mouse, otherwise the pinned one.
+let lifeHoverId = null;          // person being shown because the mouse rested on them
+let lifePendingId = null, lifeShowTimer = null, lifeHideTimer = null;
+let lifeFrame = null;            // geometry of this frame, set by the strip and used when drawing the life bar on top
+let lifePanelRect = null;        // the life bar and icons (drawn over the tree): clicks there are ignored
+let lifeKeepRect = null;         // panel plus event strip: while the mouse is here the hovered life stays up
+let lifeMouse = null;
+const LIFE_SHOW_MS = 250, LIFE_HIDE_MS = 1200;
+const MILESTONE_STYLE = {
+    Birth:      { img: "images/baby.svg",      ring: "#3b82c4" },
+    ChildBirth: { img: "images/stork.svg",     ring: "#2e9b66" },
+    Marriage:   { img: "images/bells.svg",     ring: "#c98a00" },
+    Arrival:    { img: "images/Arrival.svg",   ring: "#2c8c99" },
+    Death:      { img: "images/tombstone.svg", ring: "#6f6f6f" },
+};
+Object.values(MILESTONE_STYLE).forEach((st) => {
+    st.image = new Image();
+    st.image.onload = () => { if (typeof network !== "undefined" && network) network.redraw(); };
+    st.image.src = st.img;
+});
 {
     const hb = document.getElementById("historyEventsBtn");
     if (hb) {
@@ -2322,7 +2343,7 @@ function startGuidedTour(rootNodeId) {
             type: "dom",
             element: "#historyEventsBtn",
             title: "World events",
-            text: `A slim strip above the years shows what was happening in the world: wars, the Depression, epidemics, inventions and big migrations. <b>Click a person</b> to see their lifetime on it, with their age at each event. Zoom in for more detail, hover an event to read about it, and use this button to hide it.`,
+            text: `A slim strip above the years shows what was happening in the world: wars, the Depression, epidemics, inventions and big migrations. <b>Point at a person</b> (or click to keep them there) to see their life: births, marriage and children as icons, and their age at each event. Zoom in for more detail, hover an event to read about it, and use this button to hide it.`,
             position: "right"
         },
         {
@@ -3332,6 +3353,7 @@ async function createTree(userData) {
             clickTimer = null;
         }
         hideAttachmentPreview(); 
+        if (inRect(lifePanelRect, params.pointer && params.pointer.DOM)) return;   // the life card, not the tree behind it
         clickTimer = setTimeout(() => {
             if (params.nodes.length > 0) {
                 // ----------------------------------------------------------
@@ -3387,6 +3409,7 @@ async function createTree(userData) {
                     // --------------------------------------------------------------   
                     console.log("No node or cluster clicked - clearing selection");
                     Pinned_NodeId = null;
+                    clearLifeHover();
                     displayPinIndicator(false);
                     HideAttachments();
                     const contextDisplay = document.getElementById('contextDisplay');
@@ -3462,6 +3485,7 @@ async function createTree(userData) {
     network.on("hoverNode", async function (params) {
 
         clearTimeout(hoverTimeout);
+        if (inRect(lifePanelRect, lifeMouse)) return;   // reading the life card, not the box hidden behind it
         hoverTimeout = setTimeout(() => {
             runHoverLogic(params);
         }, 1000); // delay to prevent flickering when quickly moving between nodes
@@ -3684,10 +3708,11 @@ async function createTree(userData) {
 //            const info = Birth_Cluster.GetInfo(Birth_Cluster.insideClusters(canvasPos.x, canvasPos.y));
 //            console.log(info);
 //        }
+        drawLifetimeLayer(ctx);   // on top of the tree: the hovered or pinned person's life bar
     });
     //postMessageToInfoCenter("Installing Listeners, Complete...");
     network.redraw();
-}
+    }
 // ----------------------------------------------------------------------------------
 //------------------------------- END OF MAIN FUNCTION ------------------------------
 // ----------------------------------------------------------------------------------
@@ -6040,73 +6065,194 @@ function onHistoryHover(ev) {
     tip.style.top = Math.max(8, ev.clientY - h - 12) + "px";
 }
 
-// The pinned person's life, for the lifetime view; null when nobody (or a cluster) is pinned.
-function lifetimeFocus() {
-    if (Pinned_NodeId == null || !window.HistoryEvents) return null;
-    const person = dataJSON && dataJSON.individuals ? dataJSON.individuals[Pinned_NodeId] : null;
+// Is this a person (not a cluster) whose birth year is known?
+function lifeOf(id) {
+    if (id == null || !window.HistoryEvents) return null;
+    const person = dataJSON && dataJSON.individuals ? dataJSON.individuals[id] : null;
     const life = HistoryEvents.lifeFrom(person, new Date().getFullYear());
-    if (!life) return null;
-    const own = personalHistoryEvents && personalHistoryEvents[Pinned_NodeId];
-    const marks = ((own && own.events) || []).filter((e) =>
-        ["Marriage", "ChildBirth", "Arrival", "Immigration"].includes(e.type) && e.startYear >= life.birth && e.startYear <= life.end);
-    return { name: person.name, life, marks };
+    return life ? { id, name: person.name, life } : null;
 }
 
-// A gold bar for the pinned person, above the event lanes, with a faint band marking their years.
-function drawLifeLane(ctx, focus, toX, laneTop, baseY, laneH, viewW) {
-    const { name, life, marks } = focus;
-    const xl = toX(life.end + 1), xr = toX(life.birth);
-    if (!Number.isFinite(xl) || !Number.isFinite(xr) || xr < 0 || xl > viewW) return;
-    ctx.fillStyle = "rgba(255,190,0,0.10)";
-    ctx.fillRect(xl, laneTop, xr - xl, baseY - laneTop);
-    ctx.fillStyle = "rgba(255,200,40,0.85)";
-    ctx.strokeStyle = "rgba(160,115,0,0.95)";
-    ctx.lineWidth = 1;
-    ctx.fillRect(xl, laneTop, xr - xl, laneH);
-    if (life.status !== "died") ctx.setLineDash([4, 3]);             // open-ended: living, or no death recorded
-    ctx.strokeRect(xl + 0.5, laneTop + 0.5, xr - xl - 1, laneH - 1);
-    ctx.setLineDash([]);
-    const birth = (life.approx ? "about " : "") + life.birth;
-    const span = life.status === "died" ? birth + "\u2013" + (life.approxEnd ? "about " : "") + life.end
-        : "born " + birth + (life.status === "living" ? "" : ", death not recorded");
-    const text = name + " \u00b7 " + span;
-    const tx = Math.max(xl + 4, 4);
-    const tw = ctx.measureText(text).width;
-    ctx.lineJoin = "round";
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = "rgba(255,255,255,0.85)";
-    ctx.strokeText(text, tx, laneTop + laneH / 2 + 0.5);
-    ctx.fillStyle = "rgba(30,30,30,0.95)";
-    ctx.fillText(text, tx, laneTop + laneH / 2 + 0.5);
-    historyHits.push({ x: Math.min(xl, tx), y: laneTop, w: Math.max(xr, tx + tw) - Math.min(xl, tx), h: laneH,
-        event: { label: name, years: span },
-        note: life.status === "died" ? "Lived about " + (life.end - life.birth) + " years" : "" });     // calendar years
+// The life to show: the person the mouse rests on, else the pinned person; null for neither.
+function lifetimeFocus() {
+    const focus = lifeOf(lifeHoverId) || lifeOf(Pinned_NodeId);
+    if (!focus) return null;
+    const own = personalHistoryEvents && personalHistoryEvents[focus.id];
+    focus.marks = HistoryEvents.milestonesFor((own && own.events) || [], focus.life);
+    return focus;
+}
 
-    // Their own milestones along the bottom edge of the bar: marriage (ring), child (dot), arrival (triangle).
-    marks.forEach((m) => {
-        const x = toX(m.startYear + 0.5), y = laneTop + laneH;
-        if (!Number.isFinite(x) || x < -6 || x > viewW + 6) return;
-        ctx.lineWidth = 1.5;
-        ctx.strokeStyle = "#5a3d00";
-        ctx.fillStyle = "#5a3d00";
-        ctx.beginPath();
-        if (m.type === "Marriage") { ctx.arc(x, y, 4, 0, 2 * Math.PI); ctx.fillStyle = "#fff"; ctx.fill(); ctx.stroke(); }
-        else if (m.type === "ChildBirth") { ctx.arc(x, y, 2.8, 0, 2 * Math.PI); ctx.fill(); }
-        else { ctx.moveTo(x - 4, y + 3); ctx.lineTo(x + 4, y + 3); ctx.lineTo(x, y - 4); ctx.closePath(); ctx.fill(); }
-        historyHits.push({ x: x - 5, y: y - 5, w: 10, h: 10,
-            event: { label: m.label, startYear: m.startYear, endYear: m.startYear },
-            note: "age " + (life.approx ? "~" : "") + (m.startYear - life.birth) });
-    });
+function inRect(r, p) { return !!r && !!p && p.x >= r.x1 && p.x <= r.x2 && p.y >= r.y1 && p.y <= r.y2; }
+
+function setLifeHover(id) {
+    if (lifeHoverId === id) return;
+    lifeHoverId = id;
+    network.redraw();
+}
+
+// Mouse movement over the canvas decides whose life is up. Resting on a person shows theirs; moving into the
+// bar or the event strip keeps it, so the icons can be read; moving elsewhere drops it after a short grace time.
+function trackLifeHover(ev) {
+    const r = network.canvas.frame.canvas.getBoundingClientRect();
+    const p = { x: ev.clientX - r.left, y: ev.clientY - r.top };
+    lifeMouse = p;
+    const overPanel = inRect(lifePanelRect, p);
+    const id = overPanel ? null : network.getNodeAt(p);
+    const person = id != null && lifeOf(id) ? id : null;
+    if (person != null) {
+        clearTimeout(lifeHideTimer); lifeHideTimer = null;
+        if (person !== lifePendingId) {
+            lifePendingId = person;
+            clearTimeout(lifeShowTimer);
+            lifeShowTimer = setTimeout(() => setLifeHover(person), LIFE_SHOW_MS);
+        }
+        return;
+    }
+    lifePendingId = null;
+    clearTimeout(lifeShowTimer);
+    if (overPanel || inRect(lifeKeepRect, p)) { clearTimeout(lifeHideTimer); lifeHideTimer = null; return; }
+    if (lifeHoverId != null && lifeHideTimer == null) {
+        lifeHideTimer = setTimeout(() => { lifeHideTimer = null; setLifeHover(null); }, LIFE_HIDE_MS);
+    }
+}
+
+function leaveLifeHover() {
+    lifeMouse = null;
+    lifePendingId = null;
+    clearTimeout(lifeShowTimer);
+    if (lifeHoverId != null && lifeHideTimer == null) {
+        lifeHideTimer = setTimeout(() => { lifeHideTimer = null; setLifeHover(null); }, LIFE_HIDE_MS);
+    }
+}
+
+function clearLifeHover() {
+    lifePendingId = null;
+    clearTimeout(lifeShowTimer); clearTimeout(lifeHideTimer); lifeHideTimer = null;
+    lifeHoverId = null;
+}
+
+function roundedRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+}
+
+// Drawn in afterDrawing, on top of the tree: the gold life bar with a large icon for each milestone. Icons that
+// would collide fan out sideways, with a line down to their true year.
+function drawLifetimeLayer(ctx) {
+    lifePanelRect = null;
+    lifeKeepRect = null;
+    if (historyEventsOn && lifeFrame) {
+        const { focus, toX, viewW, viewH, baseY, laneH } = lifeFrame;
+        const { name, life, marks } = focus;
+        const xl = toX(life.end + 1), xr = toX(life.birth);
+        if (Number.isFinite(xl) && Number.isFinite(xr) && xr >= 0 && xl <= viewW) {
+            const R = 18, STEP = 42, LEAD = 16, CAPTION = 14;
+            const height = CAPTION + 2 * R + LEAD + laneH;
+            let barY = lifeFrame.barY;                                   // just above the event lanes
+            // If that would cover the very person being shown, draw it near the top instead.
+            const box = network.getBoundingBox(focus.id);
+            if (box) {
+                const tl = network.canvasToDOM({ x: box.left, y: box.top }), br = network.canvasToDOM({ x: box.right, y: box.bottom });
+                if (br.y > barY + laneH - height - 6 && tl.y < barY + laneH && br.x > xl && tl.x < xr) barY = 150 + height - laneH;
+            }
+            const iconY = barY - LEAD - R;
+            const shown = marks.map((m) => ({ m, tx: toX(m.year + 0.5) })).filter((o) => Number.isFinite(o.tx) && o.tx > -R && o.tx < viewW + R);
+            const centres = HistoryEvents.spread(shown.map((o) => o.tx), STEP, R + 3, viewW - R - 3);
+
+            const dpr = window.devicePixelRatio || 1;
+            ctx.save();
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            const birth = (life.approx ? "about " : "") + life.birth;
+            const span = life.status === "died" ? birth + "\u2013" + (life.approxEnd ? "about " : "") + life.end
+                : "born " + birth + (life.status === "living" ? "" : ", death not recorded");
+            const text = name + " \u00b7 " + span;
+            ctx.font = "bold 12px Arial";
+            ctx.textBaseline = "middle";
+            const tw = ctx.measureText(text).width;
+            const tx = Math.max(xl + 6, 6);
+
+            // a light card behind the bar and icons so they read clearly over the tree
+            const left = Math.max(0, Math.min(Math.max(xl, 0), tx, ...centres.map((c) => c - R)) - 6);
+            const right = Math.min(viewW, Math.max(Math.min(xr, viewW), tx + tw, ...centres.map((c) => c + R)) + 6);
+            const top = barY + laneH - height - 4;
+            roundedRect(ctx, left, top, right - left, height + 8, 8);
+            ctx.fillStyle = "rgba(255,253,244,0.93)";
+            ctx.fill();
+            ctx.strokeStyle = "rgba(180,140,30,0.55)";
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            lifePanelRect = { x1: left, y1: top, x2: right, y2: top + height + 8 };
+            lifeKeepRect = { x1: 0, y1: Math.min(top, baseY) - 14, x2: viewW, y2: barY < baseY - 150 ? top + height + 20 : viewH };
+
+            ctx.fillStyle = "rgba(255,200,40,0.9)";
+            ctx.strokeStyle = "rgba(160,115,0,0.95)";
+            ctx.fillRect(xl, barY, xr - xl, laneH);
+            if (life.status !== "died") ctx.setLineDash([4, 3]);          // open-ended: living, or no death recorded
+            ctx.strokeRect(xl + 0.5, barY + 0.5, xr - xl - 1, laneH - 1);
+            ctx.setLineDash([]);
+            ctx.textAlign = "left";
+            ctx.lineJoin = "round";
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = "rgba(255,255,255,0.85)";
+            ctx.strokeText(text, tx, barY + laneH / 2 + 0.5);
+            ctx.fillStyle = "rgba(30,30,30,0.95)";
+            ctx.fillText(text, tx, barY + laneH / 2 + 0.5);
+            historyHits.push({ x: Math.min(xl, tx), y: barY, w: Math.max(xr, tx + tw) - Math.min(xl, tx), h: laneH,
+                event: { label: name, years: span },
+                note: life.status === "died" ? "Lived about " + (life.end - life.birth) + " years" : "" });
+
+            shown.forEach((o, i) => {
+                const { m } = o, c = centres[i], st = MILESTONE_STYLE[m.type];
+                // leader: from the icon down to the exact year on the bar
+                ctx.strokeStyle = st.ring;
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.moveTo(c, iconY + R);
+                ctx.lineTo(o.tx, barY);
+                ctx.stroke();
+                ctx.beginPath(); ctx.arc(o.tx, barY, 2.5, 0, 2 * Math.PI); ctx.fillStyle = st.ring; ctx.fill();
+                ctx.beginPath(); ctx.arc(c, iconY, R, 0, 2 * Math.PI);
+                ctx.fillStyle = "#fff"; ctx.fill();
+                ctx.lineWidth = 2.5; ctx.stroke();
+                if (st.image.complete && st.image.naturalWidth) ctx.drawImage(st.image, c - 13, iconY - 13, 26, 26);
+                const age = m.year - life.birth;
+                const caption = m.type === "Birth" ? "born" : (life.approx ? "~" : "") + age;
+                ctx.font = "bold 11px Arial";
+                ctx.textAlign = "center";
+                ctx.fillStyle = "#4a3500";
+                ctx.fillText(caption, c, iconY - R - 7);
+                historyHits.push({ x: c - R, y: iconY - R - CAPTION, w: 2 * R, h: 2 * R + CAPTION,
+                    event: { label: m.label, years: String(m.year) },
+                    note: m.type === "Birth" ? "" : "age " + (life.approx ? "~" : "") + age });
+            });
+            ctx.restore();
+        }
+    }
+    // After a redraw the thing under the mouse may have changed; hide a tooltip that no longer matches.
+    const tip = document.getElementById("historyTip");
+    if (tip && tip.style.display === "block") {
+        const p = historyMouse;
+        const stillOver = p && historyHits.some((h) => p.x >= h.x && p.x <= h.x + h.w && p.y >= h.y && p.y <= h.y + h.h);
+        if (!stillOver) tip.style.display = "none";
+    }
 }
 
 // yearToNetworkX(year) -> x in the tree's own coordinates (the same scale as the timeline's year lines).
 function drawHistoryStrip(ctx, yearToNetworkX) {
     historyHits = [];
+    lifeFrame = null;
     if (!historyEventsOn || !window.HistoryEvents || !Array.isArray(historicalEvents) || historicalEvents.length === 0) { hideHistoryTip(); return; }
     const cv = network.canvas.frame.canvas;
     if (!historyHoverBound) {
         cv.addEventListener("mousemove", onHistoryHover);
         cv.addEventListener("mouseleave", hideHistoryTip);
+        cv.addEventListener("mousemove", trackLifeHover);
+        cv.addEventListener("mouseleave", leaveLifeHover);
         historyHoverBound = true;
     }
     const dpr = window.devicePixelRatio || 1;
@@ -6163,18 +6309,17 @@ function drawHistoryStrip(ctx, yearToNetworkX) {
             note: it.note ? focus.name + ": " + it.note : "" });
     });
     if (focus) {
+        // A faint band marks their years behind the tree; the bar and icons are drawn later, on top.
         const lanes = items.reduce((n, it) => Math.max(n, it.lane + 1), 0);
-        drawLifeLane(ctx, focus, toX, baseY - (lanes + 1) * (laneH + laneGap) - 6, baseY, laneH, viewW);
+        const barY = baseY - (lanes + 1) * (laneH + laneGap) - 6;
+        const xl = toX(focus.life.end + 1), xr = toX(focus.life.birth);
+        if (Number.isFinite(xl) && Number.isFinite(xr)) {
+            ctx.fillStyle = "rgba(255,190,0,0.10)";
+            ctx.fillRect(xl, barY, xr - xl, baseY - barY);
+        }
+        lifeFrame = { focus, toX, barY, baseY, viewW, viewH, laneH };
     }
     ctx.restore();
-
-    // After a zoom or pan the event under the mouse may have changed; hide a tooltip that no longer matches.
-    const tip = document.getElementById("historyTip");
-    if (tip && tip.style.display === "block") {
-        const m = historyMouse;
-        const stillOver = m && historyHits.some((h) => m.x >= h.x && m.x <= h.x + h.w && m.y >= h.y && m.y <= h.y + h.h);
-        if (!stillOver) tip.style.display = "none";
-    }
 }
 function getVisibleBounds() {
     const rect = network.canvas.frame.canvas.getBoundingClientRect();

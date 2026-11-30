@@ -72,6 +72,67 @@
         return "age " + q + from + "\u2013" + to;
     }
 
+    // The milestones drawn on a person's life bar, in time order. ownEvents are the person's own events
+    // ({ type, label, startYear }); birth and death are added from the life if the events do not carry them.
+    const MILESTONE_ORDER = { Birth: 0, Arrival: 1, Marriage: 2, ChildBirth: 3, Death: 4 };
+
+    function milestonesFor(ownEvents, life) {
+        if (!life) return [];
+        const out = [];
+        const seen = {};
+        (ownEvents || []).forEach(function (e) {
+            if (!e || !Number.isFinite(e.startYear)) return;
+            const type = e.type === "Immigration" ? "Arrival" : e.type;
+            if (!Object.prototype.hasOwnProperty.call(MILESTONE_ORDER, type)) return;
+            if (type === "Birth" || type === "Death") {
+                if (seen[type] || (type === "Death" && life.status !== "died")) return;
+                seen[type] = true;
+                // Birth and death sit at the ends of the bar, whatever year the event record carries.
+                out.push({ type: type, year: type === "Birth" ? life.birth : life.end, label: e.label || (type === "Birth" ? "Born" : "Died") });
+                return;
+            }
+            if (e.startYear < life.birth || e.startYear > life.end) return;
+            // The same arrival is often recorded twice (arrival and immigration); other repeats are exact copies.
+            const key = type === "Arrival" ? type + e.startYear : type + e.startYear + (e.label || "");
+            if (seen[key]) return;
+            seen[key] = true;
+            out.push({ type: type, year: e.startYear, label: e.label || type });
+        });
+        if (!seen.Birth) out.push({ type: "Birth", year: life.birth, label: "Born" });
+        if (!seen.Death && life.status === "died") out.push({ type: "Death", year: life.end, label: "Died" });
+        return out.sort(function (a, b) { return a.year - b.year || MILESTONE_ORDER[a.type] - MILESTONE_ORDER[b.type]; });
+    }
+
+    // Places icons along a line so none overlap, each as near its true position as possible. xs are the wanted
+    // centres; step is the least distance between centres; [min, max] bounds the centres. Returns the centres in
+    // the order given. Crowded neighbours share their average position and fan out evenly around it.
+    function spread(xs, step, min, max) {
+        const order = xs.map(function (x, i) { return { x: x, i: i }; }).sort(function (a, b) { return a.x - b.x || a.i - b.i; });
+        function start(c) {
+            let s = c.sum / c.items.length - (c.items.length - 1) * step / 2;
+            if (max != null) s = Math.min(s, max - (c.items.length - 1) * step);
+            if (min != null) s = Math.max(s, min);
+            return s;
+        }
+        const groups = [];
+        order.forEach(function (o) {
+            groups.push({ items: [o], sum: o.x });
+            while (groups.length > 1) {
+                const last = groups[groups.length - 1], prev = groups[groups.length - 2];
+                if (start(prev) + prev.items.length * step <= start(last)) break;
+                prev.items = prev.items.concat(last.items);
+                prev.sum += last.sum;
+                groups.pop();
+            }
+        });
+        const out = new Array(xs.length);
+        groups.forEach(function (c) {
+            const s = start(c);
+            c.items.forEach(function (o, k) { out[o.i] = s + k * step; });
+        });
+        return out;
+    }
+
     // events: [{ label, short?, startYear, endYear, importance }]   (short = the name drawn on the strip)
     // opts: { pxPerYear, maxLanes (default 3), measure(text) -> pixel width, minBar (default 4), gap (default 6),
     //         maxImportance (default from pxPerYear), life (from lifeFrom: focus on one person) }
@@ -139,5 +200,5 @@
         return placed;
     }
 
-    return { COLORS: COLORS, categoryColor: categoryColor, maxImportanceFor: maxImportanceFor, layout: layout, yearOf: yearOf, lifeFrom: lifeFrom, ageNote: ageNote };
+    return { COLORS: COLORS, categoryColor: categoryColor, maxImportanceFor: maxImportanceFor, layout: layout, yearOf: yearOf, lifeFrom: lifeFrom, ageNote: ageNote, milestonesFor: milestonesFor, spread: spread };
 });

@@ -232,12 +232,18 @@ top of it, in screen pixels so it keeps its size when zooming, and capped at thr
   `localStorage` `ft_history_events`; hovering an event shows a tooltip; it has a step in the guided tour.
 - The older band code (`historytoggle`, never switched on, and the half-built personal-history bands) was removed.
 
-**Lifetime view.** Pinning a person (click) puts a gold bar for their life above the strip (dashed when living or
-no death is recorded; years prefixed "about" when the date is approximate), with marks for marriage, children and
-arrival from `PersonalHistoryEvents`. Events inside their life come first, show one zoom level earlier and carry
-their age; outside it only major events remain, faded. Rules: `lifeFrom` / `ageNote` / `layout({ life })` in
-`docs/historyEvents.js` (ages are from calendar years, so can be out by one); drawing: `lifetimeFocus` /
-`drawLifeLane` in `index.html`. It follows `Pinned_NodeId`; the World events button hides it too.
+**Lifetime view.** Resting the mouse on a person (or clicking, to pin them) puts a gold bar for their life above
+the strip (dashed when living or no death is recorded; years prefixed "about" when the date is approximate), with a
+large icon for birth (baby), arrival (Liberty), marriage (bells), each child (stork) and death (gravestone), captioned
+with their age. Icons that would collide fan out sideways with a line to the true year. Events inside their life come
+first, show one zoom level earlier and carry their age; outside it only major events remain, faded.
+- Rules (pure, tested): `lifeFrom` / `ageNote` / `milestonesFor` / `spread` / `layout({ life })` in
+  `docs/historyEvents.js` (ages are from calendar years, so can be out by one).
+- Drawing in `index.html`: events and the faint band in `beforeDrawing`; the bar and icons in `afterDrawing`
+  (`drawLifetimeLayer`), on a card over the tree, moved to the top if it would cover the person shown. Clicks and
+  the Information Center hover are ignored on the card.
+- Hover (`trackLifeHover`): shows after 250 ms on a box; stays while the mouse is on the card or strip; drops 1.2 s
+  after leaving, falling back to the pinned person. The World events button hides it all. Touch screens: tap to pin.
 - To try it locally: `.claude/launch.json` (in the `GED Keepers` folder, outside the repo) starts the test backend on
   :4000 and the docs on :8000; log in as `lauko` / `adminpw`. Browsers cache `index.html`, so open it with a
   throwaway query string (`index.html?fresh=1`) after edits.
