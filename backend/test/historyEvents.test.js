@@ -82,3 +82,44 @@ test("the shipped events file is well formed and covers the family's big moments
         assert.strictEqual(e.importance, 1, want + " should be a major event");
     }
 });
+
+test("a lifetime comes from the birth and death years", () => {
+    assert.deepStrictEqual(H.lifeFrom({ birthdate: "6 AUG 1882", deathdate: "30 JUL 1953" }, 2026), { birth: 1882, end: 1953, status: "died", approx: false, approxEnd: false });
+    assert.strictEqual(H.lifeFrom({ birthdate: "8 JUN 1878", deathdate: "(Abt. 1968)" }, 2026).approxEnd, true);
+    assert.strictEqual(H.lifeFrom({ birthdate: "ABOUT 1830", deathdate: "AFTER 1890" }, 2026).approx, true);
+    assert.strictEqual(H.lifeFrom({ birthdate: "1960" }, 2026).status, "living");
+    assert.deepStrictEqual(H.lifeFrom({ birthdate: "1800" }, 2026), { birth: 1800, end: 1870, status: "unknown", approx: false, approxEnd: false });
+    assert.strictEqual(H.lifeFrom({ birthdate: "1950", deathdate: "DECEASED" }, 2026).status, "unknown", "a death with no year is not 'living'");
+    assert.strictEqual(H.lifeFrom({ birthdate: "" }, 2026), null);
+    assert.strictEqual(H.lifeFrom(undefined, 2026), null);
+});
+
+test("ages are given for events inside a life only", () => {
+    const life = { birth: 1882, end: 1953, status: "died", approx: false };
+    assert.strictEqual(H.ageNote(ev("WWI", 1914, 1918, 1), life), "age 32\u201336");
+    assert.strictEqual(H.ageNote(ev("Wright", 1903, 1903, 1), life), "age 21");
+    assert.strictEqual(H.ageNote(ev("Famine", 1845, 1852, 1), life), null);
+    assert.strictEqual(H.ageNote(ev("Italian emigration", 1880, 1914, 2), life), "to age 32");
+    assert.strictEqual(H.ageNote(ev("Korea", 1950, 1960, 2), life), "age 68\u201371", "stops at death");
+    assert.strictEqual(H.ageNote(ev("Moon", 1969, 1969, 2), life), null);
+    assert.strictEqual(H.ageNote(ev("Wright", 1903, 1903, 1), Object.assign({}, life, { approx: true })), "age ~21");
+});
+
+test("with a person pinned, their years get more detail and the rest keeps only major events", () => {
+    const life = { birth: 1900, end: 1960, status: "died", approx: false };
+    const events = [ev("Inside minor", 1930, 1930, 2), ev("Inside major", 1940, 1945, 1), ev("Outside minor", 1800, 1800, 2), ev("Outside major", 1700, 1710, 1)];
+    const placed = H.layout(events, { pxPerYear: 0.5, measure, life, maxLanes: 4 });
+    const names = placed.map((p) => p.event.label).sort();
+    assert.deepStrictEqual(names, ["Inside major", "Inside minor", "Outside major"]);
+    const inside = placed.find((p) => p.event.label === "Inside major");
+    assert.strictEqual(inside.inLife, true);
+    assert.strictEqual(inside.text, "Inside major \u00b7 age 40\u201345");
+    assert.strictEqual(placed.find((p) => p.event.label === "Outside major").inLife, false);
+});
+
+test("events inside the life take lanes before major events outside it", () => {
+    const life = { birth: 1950, end: 1960, status: "died", approx: false };
+    const placed = H.layout([ev("Outside major", 1940, 1949, 1), ev("Inside", 1950, 1955, 2)], { pxPerYear: 2.5, measure, life, maxLanes: 1 });
+    assert.strictEqual(placed[0].event.label, "Inside");
+    assert.strictEqual(placed[0].lane, 0);
+});

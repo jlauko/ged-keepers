@@ -926,3 +926,4 @@ body.tourRevealAdmin #addAttachment { display: inline-flex !important; }
     pointer-events: none;
 }
 #historyTip .historyTipYears { color: #777; margin-bottom: 3px; }
+#historyTip .historyTipAge { margin-top: 3px; font-weight: bold; color: #7a5200; }

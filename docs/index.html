@@ -16,12 +16,12 @@
     <script src="https://unpkg.com/intro.js/minified/intro.min.js"> </script>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"> </script>
     <script src="config.js?v=20260831"></script>
-    <script src="historyEvents.js?v=20261129"></script>
+    <script src="historyEvents.js?v=20261130"></script>
     <script src="https://cdn.jsdelivr.net/npm/exif-js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 
     <!-- Bump ?v= whenever styles.css / evidence.css change, so browsers refetch. -->
-    <link rel="stylesheet" href="styles.css?v=20261129">
+    <link rel="stylesheet" href="styles.css?v=20261130">
     <link rel="stylesheet" href="evidence.css?v=20260831">
 
     <!-- FontAwesome CDN -->
@@ -560,8 +560,6 @@ let yearsPerXSpacing = 50; // 50 years per xSpacing
 let xSpacingBetweenLines = xSpacing * 1.5;
 
 let personalHistoryEvents = {};
-let activePersonEvents = [];
-let activePersonIds = [];
 
 // World-events strip along the timeline (rules in historyEvents.js). On by default, remembered per browser.
 let historyEventsOn = true;
@@ -578,28 +576,6 @@ let historyMouse = null;        // last mouse position over the canvas (CSS pixe
     }
 }
 
-
-
-// load images for timeline
-const eventIcons = {
-    "Birth": new Image(),
-    "ChildBirth": new Image(),
-    "Marriage": new Image(),
-    "Residence": new Image(),
-    "Arrival": new Image(),
-    "Death": new Image(),
-    "War" : new Image(),
-    "Invention/Exploration": new Image(),  
-};
-
-eventIcons["Birth"].src = "images/baby.svg";  
-eventIcons["ChildBirth"].src = "images/baby.svg";
-eventIcons["Marriage"].src = "images/wedding.svg";
-eventIcons["Death"].src = "images/tombstone.svg";
-eventIcons["Residence"].src = "images/house.svg";
-eventIcons["Arrival"].src = "images/Arrival.svg";
-eventIcons["War"].src = "images/War.svg";
-eventIcons["Invention/Exploration"].src = "images/invention.svg";
 
 
 const paperclipImg = new Image();
@@ -2346,7 +2322,7 @@ function startGuidedTour(rootNodeId) {
             type: "dom",
             element: "#historyEventsBtn",
             title: "World events",
-            text: `A slim strip above the years shows what was happening in the world: wars, the Depression, epidemics, inventions and big migrations. Zoom in for more detail, hover an event to read about it, and use this button to hide it.`,
+            text: `A slim strip above the years shows what was happening in the world: wars, the Depression, epidemics, inventions and big migrations. <b>Click a person</b> to see their lifetime on it, with their age at each event. Zoom in for more detail, hover an event to read about it, and use this button to hide it.`,
             position: "right"
         },
         {
@@ -3421,6 +3397,7 @@ async function createTree(userData) {
                     suggestionsDiv.style.display = "none";
                 }
             }
+            network.redraw();   // the lifetime view follows the pinned person
         }, 250); // wait to see if doubleClick happens
     });
 //---------------------------------------------------------------------------------------
@@ -5997,109 +5974,11 @@ function DrawTimeline(ctx, network) {
             // --------------------------------------------------------------------------------
         }
   //  }); // end of stabilized once
-    const YSpacing = eventBandHeight/6;
-    const eventHeightFactor = 0.15;
-
     // World events (wars, the Depression, inventions...) in a slim strip just above the year labels; drawn
     // here, behind the people and edges, so the tree always stays on top.
     if (Number.isFinite(rootYear)) {
         drawHistoryStrip(ctx, (year) => rootPos + ((rootYear - year) / yearsPerXSpacing) * xSpacingBetweenLines);
     }
-    const personalBandHeight = height * 0.1; // height of personal band
-    const personalBandY = eventBandHeight;   // starts just below general band
-
-  // ---Draw personal history bands (up to 2) ---
-    activePersonEvents.forEach((person, index) => {
-        const bandTop = eventBandHeight + index * eventBandHeight; // stack below main band
-        const bandBottom = bandTop + eventBandHeight;
-        ctx.fillStyle = index === 0 ? "rgba(255,240,200,0.95)" : "rgba(220,240,255,0.95)";
-        ctx.fillRect(0, bandTop, width, eventBandHeight);
-        ctx.strokeRect(0, bandTop, width, eventBandHeight);
-
-            // 1️⃣ Get min/max year from events
-        const years = person.events.map(e => e.startYear).filter(y => y);
-        const minYear = Math.min(...years);
-        const maxYear = Math.max(...years);
-        const mineventx = rootPos + ((rootYear - minYear) / yearsPerXSpacing) * xSpacingBetweenLines;
-
-        person.events.forEach(event => {
-//            console.log(`Event ${event.label} - ${event.startYear} `);
-            const startX = rootPos + ((rootYear - event.startYear) / yearsPerXSpacing) * xSpacingBetweenLines;
-            const endX = rootPos + ((rootYear - event.endYear) / yearsPerXSpacing) * xSpacingBetweenLines;
-            const EventY = bandTop + event.level*YSpacing;
-            const EventHeight = eventBandHeight * eventHeightFactor;
-            
-            if (event.startYear === event.endYear) {
-                // Use an icon for single-year events
-                const iconSize = 30; // pixels
-                const icon = eventIcons[event.type];
-
-                if (icon && icon.complete) { // make sure image is loaded
-                    ctx.drawImage(icon, startXNetwork - iconSize/2, EventY - iconSize/4, iconSize, iconSize);
-                    ctx.fillStyle = "black";
-                    ctx.font = "13px Arial";
-                    ctx.textAlign = "left";
-                    wrapTextTwoLines(ctx,event.label,startXNetwork + 15, EventY+5,100,11);
-                    //ctx.fillText(event.label, startXNetwork + 15, EventY+EventHeight/2);
-                } else {
-                    ctx.fillStyle = "rgba(240,240,240,0.95)";
-                    ctx.fillRect(startXNetwork, EventY, endXNetwork - startXNetwork, EventHeight);
-                    ctx.strokeRect(startXNetwork, EventY, endXNetwork - startXNetwork, EventHeight);
-                    ctx.fillStyle = "black";
-                    ctx.font = "14px Arial";
-                    ctx.textAlign = "left";
-                    wrapTextTwoLines(ctx,event.label,startXNetwork + 5, EventY+EventHeight/2,15,16);
-                    //ctx.fillText(event.label, startXScreen + 5, EventY+EventHeight/2);
-                }
-            } else {
-                ctx.fillStyle = "rgba(240,240,240,0.95)";
-                ctx.fillRect(startXNetwork, EventY, endXNetwork - startXNetwork, EventHeight);
-                ctx.strokeRect(startXNetwork, EventY, endXNetwork - startXNetwork, EventHeight);
-                ctx.fillStyle = "black";
-                ctx.font = "14px Arial";
-                ctx.textAlign = "left";
-                ctx.fillText(event.label, startXNetwork + 5, EventY+EventHeight/2);
-            }
-        });
-        // ---------------------------Draw Age lines  ----------------------------
-        const events = person.events;
-        if (!events || events.length === 0) return;
-
-        // 2️⃣ Find birth year (anchor for age ticks)
-        const birthEvent = events.find(e => e.type === "Birth");
-        if (!birthEvent || !birthEvent.startYear)
-        {
-            // ----------Birthdate unknown -------------
-        } else {
-            const birthYear = birthEvent.startYear;
-            for (let ageYear = birthYear; ageYear <= birthYear+100; ageYear += 10) {
-                // Birthdate known
-                const ageX = rootPos + ((rootYear - ageYear) / yearsPerXSpacing) * xSpacingBetweenLines;
-     //           const XScreen = (ageX - viewPosition.x) * scale + width / 2;
-                // Draw tick line
-                ctx.beginPath();
-                ctx.moveTo(XNetwork, bandTop);
-                ctx.lineTo(XNetwork, bandTop + eventBandHeight );
-                ctx.stroke();
-                // Label (Age)
-                ctx.fillText(`Age ${ageYear-birthYear}`, XNetwork + 2, bandTop + 10);
-            }
-        }
-        // -----------put persons name in the personal history area
-        ctx.font = "16px Arial";
-        let str = person.name + " — Personal History";
-        let strpix = getTextWidth(str,ctx.font );
-        ctx.fillStyle = "rgba(225,210,170,0.95)";
-        let xp = width - strpix - 10;
-        let yp = bandTop + eventBandHeight-20;
-        ctx.fillRect(xp, yp, strpix + 10, 20);
-        ctx.strokeRect(xp, yp, strpix + 10, 20);
-        ctx.fillStyle = "blue";      
-        ctx.fillText(str, xp + 5, yp + 10);
-
-    });
-
-
 }
 //----------------------------------------------------World events strip--------------
 function setHistoryEventsOn(on) {
@@ -6135,7 +6014,7 @@ function onHistoryHover(ev) {
         document.body.appendChild(tip);
     }
     const e = hit.event;
-    const years = e.startYear === e.endYear ? String(e.startYear) : e.startYear + "\u2013" + e.endYear;
+    const years = e.years || (e.startYear === e.endYear ? String(e.startYear) : e.startYear + "\u2013" + e.endYear);
     tip.innerHTML = "";
     const title = document.createElement("b");
     title.textContent = e.label;
@@ -6149,10 +6028,75 @@ function onHistoryHover(ev) {
         d.textContent = e.description;
         tip.appendChild(d);
     }
+    if (hit.note) {
+        const a = document.createElement("div");
+        a.className = "historyTipAge";
+        a.textContent = hit.note;
+        tip.appendChild(a);
+    }
     tip.style.display = "block";
     const w = tip.offsetWidth, h = tip.offsetHeight;
     tip.style.left = Math.max(8, Math.min(ev.clientX + 12, window.innerWidth - w - 8)) + "px";
     tip.style.top = Math.max(8, ev.clientY - h - 12) + "px";
+}
+
+// The pinned person's life, for the lifetime view; null when nobody (or a cluster) is pinned.
+function lifetimeFocus() {
+    if (Pinned_NodeId == null || !window.HistoryEvents) return null;
+    const person = dataJSON && dataJSON.individuals ? dataJSON.individuals[Pinned_NodeId] : null;
+    const life = HistoryEvents.lifeFrom(person, new Date().getFullYear());
+    if (!life) return null;
+    const own = personalHistoryEvents && personalHistoryEvents[Pinned_NodeId];
+    const marks = ((own && own.events) || []).filter((e) =>
+        ["Marriage", "ChildBirth", "Arrival", "Immigration"].includes(e.type) && e.startYear >= life.birth && e.startYear <= life.end);
+    return { name: person.name, life, marks };
+}
+
+// A gold bar for the pinned person, above the event lanes, with a faint band marking their years.
+function drawLifeLane(ctx, focus, toX, laneTop, baseY, laneH, viewW) {
+    const { name, life, marks } = focus;
+    const xl = toX(life.end + 1), xr = toX(life.birth);
+    if (!Number.isFinite(xl) || !Number.isFinite(xr) || xr < 0 || xl > viewW) return;
+    ctx.fillStyle = "rgba(255,190,0,0.10)";
+    ctx.fillRect(xl, laneTop, xr - xl, baseY - laneTop);
+    ctx.fillStyle = "rgba(255,200,40,0.85)";
+    ctx.strokeStyle = "rgba(160,115,0,0.95)";
+    ctx.lineWidth = 1;
+    ctx.fillRect(xl, laneTop, xr - xl, laneH);
+    if (life.status !== "died") ctx.setLineDash([4, 3]);             // open-ended: living, or no death recorded
+    ctx.strokeRect(xl + 0.5, laneTop + 0.5, xr - xl - 1, laneH - 1);
+    ctx.setLineDash([]);
+    const birth = (life.approx ? "about " : "") + life.birth;
+    const span = life.status === "died" ? birth + "\u2013" + (life.approxEnd ? "about " : "") + life.end
+        : "born " + birth + (life.status === "living" ? "" : ", death not recorded");
+    const text = name + " \u00b7 " + span;
+    const tx = Math.max(xl + 4, 4);
+    const tw = ctx.measureText(text).width;
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "rgba(255,255,255,0.85)";
+    ctx.strokeText(text, tx, laneTop + laneH / 2 + 0.5);
+    ctx.fillStyle = "rgba(30,30,30,0.95)";
+    ctx.fillText(text, tx, laneTop + laneH / 2 + 0.5);
+    historyHits.push({ x: Math.min(xl, tx), y: laneTop, w: Math.max(xr, tx + tw) - Math.min(xl, tx), h: laneH,
+        event: { label: name, years: span },
+        note: life.status === "died" ? "Lived about " + (life.end - life.birth) + " years" : "" });     // calendar years
+
+    // Their own milestones along the bottom edge of the bar: marriage (ring), child (dot), arrival (triangle).
+    marks.forEach((m) => {
+        const x = toX(m.startYear + 0.5), y = laneTop + laneH;
+        if (!Number.isFinite(x) || x < -6 || x > viewW + 6) return;
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = "#5a3d00";
+        ctx.fillStyle = "#5a3d00";
+        ctx.beginPath();
+        if (m.type === "Marriage") { ctx.arc(x, y, 4, 0, 2 * Math.PI); ctx.fillStyle = "#fff"; ctx.fill(); ctx.stroke(); }
+        else if (m.type === "ChildBirth") { ctx.arc(x, y, 2.8, 0, 2 * Math.PI); ctx.fill(); }
+        else { ctx.moveTo(x - 4, y + 3); ctx.lineTo(x + 4, y + 3); ctx.lineTo(x, y - 4); ctx.closePath(); ctx.fill(); }
+        historyHits.push({ x: x - 5, y: y - 5, w: 10, h: 10,
+            event: { label: m.label, startYear: m.startYear, endYear: m.startYear },
+            note: "age " + (life.approx ? "~" : "") + (m.startYear - life.birth) });
+    });
 }
 
 // yearToNetworkX(year) -> x in the tree's own coordinates (the same scale as the timeline's year lines).
@@ -6176,7 +6120,9 @@ function drawHistoryStrip(ctx, yearToNetworkX) {
     ctx.font = "11px Arial";
     ctx.textBaseline = "middle";
     ctx.textAlign = "left";
-    const items = HistoryEvents.layout(historicalEvents, { pxPerYear, maxLanes: 3, measure: (s) => ctx.measureText(s).width });
+    const focus = lifetimeFocus();
+    const items = HistoryEvents.layout(historicalEvents, {
+        pxPerYear, maxLanes: focus ? 4 : 3, life: focus ? focus.life : null, measure: (s) => ctx.measureText(s).width });
     const laneH = 16, laneGap = 2;
     const baseY = viewH - viewH * 0.05 - 44;                            // just above the year labels
     items.forEach((it) => {
@@ -6187,14 +6133,15 @@ function drawHistoryStrip(ctx, yearToNetworkX) {
         else { xl = toX(e.endYear + 1); xr = toX(e.startYear); }
         if (!Number.isFinite(xl) || !Number.isFinite(xr)) return;
         if (xr - xl < 4) xr = xl + 4;
-        const text = e.short || e.label;
+        const text = it.text;
+        const faded = !!focus && !it.inLife;
         const labelW = ctx.measureText(text).width;
         const tx = it.point ? xr + 4 : Math.max(xl + 4, 4);
         const right = Math.max(xr, tx + labelW);
         if (right < 0 || xl > viewW) return;                            // nothing of it is on screen
 
-        ctx.fillStyle = HistoryEvents.categoryColor(e.category, 0.5);
-        ctx.strokeStyle = HistoryEvents.categoryColor(e.category, 0.9);
+        ctx.fillStyle = HistoryEvents.categoryColor(e.category, faded ? 0.15 : focus ? 0.65 : 0.5);
+        ctx.strokeStyle = HistoryEvents.categoryColor(e.category, faded ? 0.3 : 0.9);
         ctx.lineWidth = 1;
         if (it.point) {
             const c = (xl + xr) / 2, m = y + laneH / 2;
@@ -6210,10 +6157,15 @@ function drawHistoryStrip(ctx, yearToNetworkX) {
         ctx.lineWidth = 3;
         ctx.strokeStyle = "rgba(255,255,255,0.85)";                     // halo so a label stays readable over the tree
         ctx.strokeText(text, tx, y + laneH / 2 + 0.5);
-        ctx.fillStyle = "rgba(30,30,30,0.9)";
+        ctx.fillStyle = faded ? "rgba(30,30,30,0.4)" : "rgba(30,30,30,0.9)";
         ctx.fillText(text, tx, y + laneH / 2 + 0.5);
-        historyHits.push({ x: Math.min(xl, tx), y, w: right - Math.min(xl, tx), h: laneH, event: e });
+        historyHits.push({ x: Math.min(xl, tx), y, w: right - Math.min(xl, tx), h: laneH, event: e,
+            note: it.note ? focus.name + ": " + it.note : "" });
     });
+    if (focus) {
+        const lanes = items.reduce((n, it) => Math.max(n, it.lane + 1), 0);
+        drawLifeLane(ctx, focus, toX, baseY - (lanes + 1) * (laneH + laneGap) - 6, baseY, laneH, viewW);
+    }
     ctx.restore();
 
     // After a zoom or pan the event under the mouse may have changed; hide a tooltip that no longer matches.
@@ -6250,43 +6202,6 @@ function getVisibleBounds() {
     };
 }
 
-function wrapTextTwoLines(ctx, text, x, y, maxWidth, lineHeight) {
-  const words = text.split(' ');
-  let line = '';
-  let lineCount = 0;
-
-  for (let n = 0; n < words.length; n++) {
-    const testLine = line + words[n] + ' ';
-    const testWidth = ctx.measureText(testLine).width;
-
-    if (testWidth > maxWidth && n > 0) {
-      ctx.fillText(line.trim(), x, y);
-      line = words[n] + ' ';
-      y += lineHeight;
-      lineCount++;
-
-      if (lineCount === 1) { // we've just drawn the first line
-        // If there are still words left, prepare to stop after the 2nd line
-        if (n < words.length - 1) {
-          // Build second line with possible ellipsis
-          let remaining = '';
-          for (let m = n; m < words.length; m++) {
-            const test = remaining + words[m] + ' ';
-            if (ctx.measureText(test).width > maxWidth) break;
-            remaining = test;
-          }
-          remaining = remaining.trim();
-          if (n < words.length - 1) remaining += '…';
-          ctx.fillText(remaining, x, y);
-          return; // stop after second line
-        }
-      }
-    } else {
-      line = testLine;
-    }
-  }
-  ctx.fillText(line.trim(), x, y);
-}
 function getTextWidth(text, font = '16px Arial') {
   // Create a canvas (no need to add it to the DOM)
   const canvas = document.createElement('canvas');

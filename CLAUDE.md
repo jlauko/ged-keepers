@@ -89,8 +89,7 @@ writes `events_by_period.json`, which nothing currently consumes.
 runs all its work at module top-level (no `main()`); `family_tree5.py` still
 carries dead `set_color`/`format_label`/`dump_tree` helpers from when it
 emitted HTML. Regenerating the JSON from the current `.ged` produces real
-diffs (the committed data lags the `.ged`), so regen + review + commit the
-JSON as its own change, not bundled with code.
+diffs. None of that output is committed (see "Data sensitivity").
 
 ### In-app GEDCOM import (Sep 2026)
 `POST /importGedcom/:username/preview` (`requireAdmin`, multer memory upload,
@@ -231,7 +230,14 @@ top of it, in screen pixels so it keeps its size when zooming, and capped at thr
   stable lanes while panning), covered by `backend/test/historyEvents.test.js` (part of `npm test`).
 - **UI**: a "World events" button beside the log in/out button (everyone sees it), on by default, remembered in
   `localStorage` `ft_history_events`; hovering an event shows a tooltip; it has a step in the guided tour.
-- The older band code (`historytoggle`, never switched on) was removed. The personal-history bands are unchanged.
+- The older band code (`historytoggle`, never switched on, and the half-built personal-history bands) was removed.
+
+**Lifetime view.** Pinning a person (click) puts a gold bar for their life above the strip (dashed when living or
+no death is recorded; years prefixed "about" when the date is approximate), with marks for marriage, children and
+arrival from `PersonalHistoryEvents`. Events inside their life come first, show one zoom level earlier and carry
+their age; outside it only major events remain, faded. Rules: `lifeFrom` / `ageNote` / `layout({ life })` in
+`docs/historyEvents.js` (ages are from calendar years, so can be out by one); drawing: `lifetimeFocus` /
+`drawLifeLane` in `index.html`. It follows `Pinned_NodeId`; the World events button hides it too.
 - To try it locally: `.claude/launch.json` (in the `GED Keepers` folder, outside the repo) starts the test backend on
   :4000 and the docs on :8000; log in as `lauko` / `adminpw`. Browsers cache `index.html`, so open it with a
   throwaway query string (`index.html?fresh=1`) after edits.
@@ -414,8 +420,8 @@ node, not the whole tree).
   IP on free/starter tiers).
 - `backend/scripts/migrate-nodeinfo-to-mongo.js` — one-time (idempotent)
   loader from the old `nodeinformation.json` files into Mongo; already run
-  for `lauko` (171 nodes). The old JSON files are left in place in git as a
-  historical snapshot but are **no longer read by the app** — don't trust
+  for `lauko` (171 nodes). The old JSON files are a local-only historical
+  snapshot (not in git) and are **no longer read by the app** — don't trust
   them as current.
 
 ## Edge (relationship evidence) information — MongoDB Atlas (Sep 2026)
@@ -443,8 +449,8 @@ returns them as an array with `edgeId` mapped back to `id`, matching what
   longer on the hot path for a single evidence edit.
 - `backend/scripts/migrate-edgeinfo-to-mongo.js` — one-time (idempotent)
   loader from `edgeinformation.json`; already run for `lauko` (1003 edges).
-  Same caveat as node info: the old JSON file is left in git as a historical
-  snapshot, no longer read by the app.
+  Same caveat as node info: the old JSON file is a local-only snapshot (not in
+  git), no longer read by the app.
 
 ## Other per-user files (backend/users/<username>/)
 - `clusterInformation.json` — cluster metadata, via GET/POST `/clusterInfo`.
@@ -521,8 +527,12 @@ is false and the attachment routes 503 (rest of the app still runs).
   before every commit and do not force-add past it.
 - The family data lives in MongoDB (and R2 for attachments) behind the app
   login. Test fixtures should use invented people or long-dead ancestors only.
-- Until Nov 2026 the data files were tracked in git. They remain in the **git
-  history** unless it has been rewritten (`git log --all -- <path>` to check).
+- Until Nov 2026 the data files were tracked in git. **History was rewritten on
+  30 Nov 2026** (`git filter-repo` + force-push) to remove them from every commit;
+  commit hashes from before that date are dead. Never push an older clone or an
+  old branch: it would publish the data again. GitHub may still serve the old
+  commits by their exact hash until GitHub Support clears them. Private backups of
+  the old history sit outside the repo (`_backup_ged-keepers_2026-11-30`).
 - Still public by design: `docs/index.html` names the default root person
   (`homeRootName` / `homeRootNodeId`).
 - `.env` files (`docs/.env`, `frontend/.env`, `backend/.env`) held a live
