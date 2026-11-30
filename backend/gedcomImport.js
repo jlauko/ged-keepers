@@ -243,6 +243,12 @@ function buildTreeData(records) {
     const wifeId = child(rec, "WIFE")?.value || null;
     const childIds = allChildren(rec, "CHIL").map((c) => c.value).filter(Boolean);
     families[fid] = { id: fid, husb: husbId, wife: wifeId, children: childIds };
+    // the marriage date and place, which only the timeline events carried before (year only)
+    const marriages = allChildren(rec, "MARR").map((m) => {
+      const date = subTagValue(m, "DATE");
+      return { date: date ? normalizeGedcomDate(date) : null, place: subTagValue(m, "PLAC") || null };
+    });
+    if (marriages.length) families[fid].marriages = marriages;
 
     for (const c of childIds) {
       const known = (parentsOf[c] = parentsOf[c] || []);

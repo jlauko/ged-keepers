@@ -1,6 +1,6 @@
 # Editing the tree inside ged-keepers: design
 
-Status: phases A, B and C built (see "... as built" below). Still open from phase C: loading a Tree-Fix checklist as pending edits, adding a relationship between two people who are both already in the tree, residences, and auditing `EdgeInfo`.
+Status: phases A, B and C built (see "... as built" below). Still open from phase C: loading a Tree-Fix checklist as pending edits, and auditing `EdgeInfo`. Linking two existing people, and adding residences and marriage dates, have since been built (see the end).
 Supersedes the "Known gap" note in `CLAUDE.md` for core-field edits (that note's
 overlay idea is what this builds on).
 
@@ -236,3 +236,20 @@ Mongo work and import hooks in `lib/removals.js`.
 the new id keeps both (reported by `rekeyPerson`, not yet shown in the UI); only
 new people can be added here (linking two existing people was added later: `POST /additions/:tree/link`, one `addRelationship` row with `existing: true`); removing a person does
 not undo anything already entered in Ancestry.
+
+## Residences and marriages
+
+Two more overlay row types in `TreeEdit`: `addResidence` (`after = { date, place, address }`) and `addMarriage`
+(`after = { spouseId, spouseName, date, place }`, `baseValue` = Ancestry's `{ date, year, place }` for the couple, or
+null). Same statuses as field edits.
+
+- A residence is only added. A marriage entry stands in for the couple's marriage events, which is also how a wrong
+  date is corrected. A second entry for the couple supersedes the first and keeps its base; entering Ancestry's own
+  value again is logged as `reverted`. Hidden events are kept in `payload.replaced` for Undo.
+- Only `pending` / `entered` rows are applied; a row in `conflict` leaves Ancestry's value showing.
+- Import order: field edits, deletions, added people, then these (so they can attach to added people). A residence is
+  confirmed when the person has an imported residence in the same year and town. A marriage is confirmed when
+  Ancestry's date matches (a year-only entry is satisfied by any date in that year), re-applied while Ancestry still
+  says what it said before, and otherwise flagged. A missing person is a `not-in-import` conflict.
+- Marriage dates come from the new `families[id].marriages`; with data imported before that, only the year and place
+  from the timeline events are known.

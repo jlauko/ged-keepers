@@ -18,6 +18,7 @@ const TreeEdit = require("../models/TreeEdit");
 const T = require("./treeEdits");
 const O = require("./overlay");
 const additions = require("./additions");
+const { LIFE_TYPES, rowPeople } = require("./lifeEvents");
 const { EditError } = require("./editError");
 
 const newEditId = () => crypto.randomBytes(8).toString("hex");
@@ -91,6 +92,11 @@ async function removePerson(tree, personId, { editor, note, source } = {}) {
   if (links.length) {
     const names = [...new Set(links.map((l) => (l.payload && l.payload.summary) || l.personName).filter(Boolean))];
     throw new EditError(409, `${ind.name || personId} has people or links added in this app (${names.join("; ")}). Remove those first, then delete this person.`);
+  }
+
+  const entries = (await TreeEdit.find({ tree, type: { $in: LIFE_TYPES }, status: { $in: T.OPEN_STATUSES } }).lean()).filter((r) => rowPeople(r).includes(personId));
+  if (entries.length) {
+    throw new EditError(409, `${ind.name || personId} has residences or marriages entered in this app. Undo those first (Ancestry updates), then delete this person.`);
   }
 
   const data = dataFrom(doc);

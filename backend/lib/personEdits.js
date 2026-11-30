@@ -15,6 +15,8 @@ const stamp = (status, by, note) => ({ status, at: new Date().toISOString(), by:
 const { EditError } = require("./editError");
 const additions = require("./additions");
 const removals = require("./removals");
+const lifeOps = require("./lifeEventOps");
+const { isLifeRow } = require("./lifeEvents");
 const O = require("./overlay");
 
 function clean(doc) {
@@ -145,6 +147,7 @@ async function setEditStatus(tree, editId, action, { by, note, nativeId } = {}) 
   if (!edit) throw new EditError(404, "No such edit.");
   if (additions.isAddition(edit)) return additions.setAdditionStatus(tree, edit, action, { by, note, nativeId });
   if (removals.isRemoval(edit)) return removals.setRemovalStatus(tree, edit, action, { by, note });
+  if (isLifeRow(edit)) return lifeOps.setLifeStatus(tree, edit, action, { by, note });
   const need = (...statuses) => {
     if (!statuses.includes(edit.status)) throw new EditError(409, `Cannot ${action} an edit that is "${edit.status}".`);
   };
@@ -229,4 +232,10 @@ module.exports = {
   summarizeRemovals: removals.summarizeRemovals,
   applyRemovalsPlan: removals.applyRemovalsPlan,
   commitRemovals: removals.commitRemovals,
+  addResidence: lifeOps.addResidence,
+  addMarriage: lifeOps.addMarriage,
+  planLifeImport: lifeOps.planLifeImport,
+  summarizeLife: lifeOps.summarizeLife,
+  applyLifePlan: lifeOps.applyLifePlan,
+  commitLife: lifeOps.commitLife,
 };

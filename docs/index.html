@@ -16,12 +16,12 @@
     <script src="https://unpkg.com/intro.js/minified/intro.min.js"> </script>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"> </script>
     <script src="config.js?v=20260831"></script>
-    <script src="historyEvents.js?v=20261203"></script>
+    <script src="historyEvents.js?v=20261204"></script>
     <script src="https://cdn.jsdelivr.net/npm/exif-js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 
     <!-- Bump ?v= whenever styles.css / evidence.css change, so browsers refetch. -->
-    <link rel="stylesheet" href="styles.css?v=20261130">
+    <link rel="stylesheet" href="styles.css?v=20261206">
     <link rel="stylesheet" href="evidence.css?v=20260831">
 
     <!-- FontAwesome CDN -->
@@ -229,6 +229,32 @@
         <label for="detSource">Source / reason (for the name, date and place changes)</label>
         <textarea id="detSource" style="min-height:60px;" placeholder="e.g. 1910 census, Buffalo Ward 9; baptismal register; death certificate"></textarea>
       </div>
+      <div id="detLife">
+        <div class="detailsSection">Marriages</div>
+        <div id="detMarriageList" class="lifeList"></div>
+        <div id="detMarriageForm">
+          <div class="detailsRow">
+            <div class="bioFormGroup"><label for="detMarSpouse">Spouse</label><select id="detMarSpouse"></select></div>
+            <div class="bioFormGroup"><label for="detMarDate">Marriage date</label><input type="text" id="detMarDate" autocomplete="off" placeholder="e.g. 5 JUN 1921"></div>
+            <div class="bioFormGroup"><label for="detMarPlace">Marriage place</label><input type="text" id="detMarPlace" autocomplete="off" placeholder="City, County, State, Country"></div>
+          </div>
+          <button type="button" class="editsBtn lifeAdd" id="detMarAdd">Add marriage date</button>
+          <div class="detailsHint lifeHint">Entering a date for a marriage that already has one replaces it here and logs the correction.</div>
+        </div>
+        <div class="detailsSection">Residences</div>
+        <div id="detResidenceList" class="lifeList"></div>
+        <div class="detailsRow">
+          <div class="bioFormGroup"><label for="detResDate">Date</label><input type="text" id="detResDate" autocomplete="off" placeholder="e.g. 1930"></div>
+          <div class="bioFormGroup"><label for="detResPlace">Place</label><input type="text" id="detResPlace" autocomplete="off" placeholder="City, County, State, Country"></div>
+          <div class="bioFormGroup"><label for="detResAddress">Street address (optional)</label><input type="text" id="detResAddress" autocomplete="off" placeholder="e.g. 12 Main Street"></div>
+        </div>
+        <button type="button" class="editsBtn lifeAdd" id="detResAdd">Add residence</button>
+        <div class="bioFormGroup">
+          <label for="detLifeSource">Source for a new marriage date or residence</label>
+          <input type="text" id="detLifeSource" autocomplete="off" placeholder="e.g. 1930 census; marriage certificate">
+        </div>
+        <div id="detLifeMsg" class="detailsMsg"></div>
+      </div>
       <div class="detailsSection">Biography</div>
       <div class="bioFormGroup">
         <label for="detSummary">Short description (one line)</label>
@@ -280,6 +306,10 @@
       <div class="bioFormGroup" id="relOtherParentGroup">
         <label for="relOtherParent">Other parent</label>
         <select id="relOtherParent"></select>
+      </div>
+      <div class="detailsRow" id="relMarriageGroup" style="display:none;">
+        <div class="bioFormGroup"><label for="relMarDate">Marriage date (optional)</label><input type="text" id="relMarDate" autocomplete="off" placeholder="e.g. 5 JUN 1921"></div>
+        <div class="bioFormGroup"><label for="relMarPlace">Marriage place</label><input type="text" id="relMarPlace" autocomplete="off" placeholder="City, County, State, Country"></div>
       </div>
       <div class="bioFormGroup" id="relExistingGroup" style="display:none;">
         <label for="relSearch">Find the person</label>
@@ -446,7 +476,7 @@
                 <div class="infoActions" id="infoActions">
                     <button id="makeRoot" class="biobutton" style="display: none" title="Re-draw the tree from this person">
                         <i class="fa-solid fa-tree"></i> Make Root</button>
-                    <button id="editDetails" class="biobutton" style="display: none" title="Edit this person: name, sex, dates, places, short description, biography and key facts">
+                    <button id="editDetails" class="biobutton" style="display: none" title="Edit this person: name, sex, dates, places, marriages, residences, short description, biography and key facts">
                         <i class="fa-solid fa-id-card"></i> Edit Details</button>
                     <button id="personHistory" class="biobutton" style="display: none" title="Who changed what on this person (corrections, biography, attachments)">
                         <i class="fa-solid fa-clock-rotate-left"></i> History</button>
@@ -1111,6 +1141,7 @@ async function handleGedFileSelected(file) {
             ${renderEditReconciliation(s.edits)}
             ${renderAdditionsPlan(s.additions)}
             ${renderRemovalsPlan(s.removals)}
+            ${renderLifePlan(s.lifeEvents)}
             <p style="margin-top:10px;">Review the counts above, then confirm to save this into the live tree.</p>
         `;
         confirmBtn.style.display = 'block';
@@ -1208,6 +1239,7 @@ async function loadOpenEdits() {
         const response = await adminFetch(`/edits/${userName}?status=open`);
         const result = await response.json();
         const map = {};
+        openLifeRows = (result.edits || []).filter(e => isLifeType(e.type));
         for (const e of (result.edits || [])) {
             if (e.type && e.type !== 'field') continue;   // additions are shown in the Ancestry updates panel
             (map[e.personId] = map[e.personId] || []).push(e);
@@ -1253,8 +1285,12 @@ function openDetailsEditor(nodeId) {
     document.getElementById('detailsPending').innerHTML = open.length
         ? `Open corrections on this person: ${open.map(e => `${escHtml(FIELD_LABEL[e.field] || e.field)} (${escHtml(e.status)})`).join(', ')}.`
         : '';
+    for (const id of [...LIFE_INPUTS.marriage, ...LIFE_INPUTS.residence, 'detLifeSource']) document.getElementById(id).value = '';
+    document.getElementById('detLifeMsg').textContent = '';
+    renderDetailsLife(nodeId);
     document.getElementById('detailsModal').classList.add('active');
     document.getElementById('detName').focus();
+    loadOpenEdits().then(() => { if (detailsEditingId === nodeId) renderDetailsLife(nodeId); });
 }
 
 function closeDetailsEditor() {
@@ -1285,7 +1321,8 @@ async function saveDetails() {
     const bioChanged = newBio.summary !== (oldBio.summary || '').trim()
         || newBio.biography !== (oldBio.biography || '').trim()
         || JSON.stringify(newBio.facts) !== JSON.stringify(Array.isArray(oldBio.facts) ? oldBio.facts : []);
-    if (Object.keys(changes).length === 0 && !bioChanged) { msg.style.color = '#666'; msg.textContent = 'Nothing has changed.'; return; }
+    const typed = ['marriage', 'residence'].filter(lifeTyped);
+    if (Object.keys(changes).length === 0 && !bioChanged && !typed.length) { msg.style.color = '#666'; msg.textContent = 'Nothing has changed.'; return; }
 
     const saveBtn = document.getElementById('detailsSaveBtn');
     saveBtn.disabled = true;
@@ -1294,6 +1331,13 @@ async function saveDetails() {
     try {
         localStorage.setItem('ft_editor', editor);
         let warn = '';
+        for (const kind of typed) {
+            if (!(await addLifeEntry(kind))) {
+                msg.style.color = '#c00';
+                msg.textContent = `The ${kind} could not be saved (see above), so nothing else was saved.`;
+                return;
+            }
+        }
         if (Object.keys(changes).length) {
             const response = await adminFetch(`/person/${userName}/${encodeURIComponent(nodeId)}`, {
                 method: 'PUT',
@@ -1361,6 +1405,199 @@ function applyEditedIndividual(nodeId, individual) {
     }
 }
 
+// ---- residences and marriages entered in the app ----
+let openLifeRows = [];          // open addResidence / addMarriage log rows, admins only
+const isLifeType = (t) => t === 'addResidence' || t === 'addMarriage';
+const bareName = (id) => ((dataJSON.individuals[id] || {}).name || id).replace(/\//g, '').replace(/\s+/g, ' ').trim();
+
+function undoLink(row) {
+    if (!row) return '';
+    const note = row.status === 'entered' ? 'entered in Ancestry' : 'added here';
+    return `<span class="editFlag editFlag-${escHtml(row.status)}">${note}</span> <button type="button" class="editsBtn" data-undo="${escHtml(row.editId)}">Undo</button>`;
+}
+
+// What the timeline currently says about this person's marriage to one spouse.
+function shownMarriage(personId, spouseId) {
+    const eventsOf = (id) => ((personalHistoryEvents && personalHistoryEvents[id]) || {}).events || [];
+    // names compared without punctuation or Jr / Sr / III (event labels leave the suffix off)
+    const bare = (s) => plainName(s).replace(/[.,'"()/]/g, ' ').replace(/\b(jr|sr|ii|iii|iv)\b/g, ' ').replace(/\s+/g, ' ').trim();
+    const names = (e, id) => bare(String(e.label || '').replace(/^Married\s+/, '')) === bare((dataJSON.individuals[id] || {}).name);
+    const mine = eventsOf(personId).filter(e => e.type === 'Marriage');
+    const theirs = eventsOf(spouseId).filter(e => e.type === 'Marriage' && names(e, personId));
+    const found = mine.filter(e => names(e, spouseId)
+        || theirs.some(o => o.startYear === e.startYear && (o.location || '') === (e.location || '')));
+    return found[found.length - 1] || null;
+}
+
+function renderDetailsLife(nodeId) {
+    const ind = dataJSON.individuals[nodeId] || {};
+    const spouses = ((dataJSON.spouses_of || {})[nodeId] || []).filter(id => dataJSON.individuals[id]);
+    const rowFor = (editId) => openLifeRows.find(r => r.editId === editId);
+
+    document.getElementById('detMarriageList').innerHTML = spouses.map(id => {
+        const event = shownMarriage(nodeId, id);
+        const row = event && event.app ? rowFor(event.app) : null;
+        // the family record has the full date (stored by imports); the timeline event only the year
+        const family = Object.values(dataJSON.families || {}).find(f => [f.husb, f.wife].includes(nodeId) && [f.husb, f.wife].includes(id));
+        const full = ((family && family.marriages) || []).filter(m => m.date).pop();
+        const when = row ? [row.after.date, row.after.place]
+            : full && (!event || String(full.date).includes(String(event.startYear))) ? [full.date, full.place]
+            : event ? [event.startYear, event.location] : [];
+        const clash = openLifeRows.find(r => r.type === 'addMarriage' && r.status === 'conflict'
+            && [r.personId, r.after.spouseId].includes(nodeId) && [r.personId, r.after.spouseId].includes(id));
+        return `<div class="lifeItem"><span><strong>${escHtml(bareName(id))}</strong>: ${when.length ? escHtml(when.filter(Boolean).join(', ')) : '<em>no date recorded</em>'}`
+            + `${clash ? ' <span class="editFlag editFlag-conflict" title="Ancestry has a different record; see Ancestry updates">conflict</span>' : ''}</span> ${undoLink(row)}</div>`;
+    }).join('') || '<div class="editMeta">No spouse is linked. Use <em>Add Relative</em> to add one; you can give the marriage date there.</div>';
+
+    const sel = document.getElementById('detMarSpouse');
+    const chosen = sel.value;
+    sel.innerHTML = spouses.map(id => `<option value="${escHtml(id)}">${escHtml(bareName(id))}</option>`).join('');
+    if (spouses.includes(chosen)) sel.value = chosen;
+    document.getElementById('detMarriageForm').style.display = spouses.length ? '' : 'none';
+
+    document.getElementById('detResidenceList').innerHTML = (ind.residences || []).map(r => {
+        const where = [r.address, r.place].filter(Boolean).join(', ');
+        return `<div class="lifeItem"><span><strong>${r.date ? escHtml(r.date) : '<em>no date</em>'}</strong> ${escHtml(where)}</span> ${r.app ? undoLink(rowFor(r.app)) : ''}</div>`;
+    }).join('') || '<div class="editMeta">None recorded.</div>';
+}
+
+const LIFE_INPUTS = { marriage: ['detMarDate', 'detMarPlace'], residence: ['detResDate', 'detResPlace', 'detResAddress'] };
+const lifeTyped = (kind) => LIFE_INPUTS[kind].some(id => document.getElementById(id).value.trim());
+
+// Saves one new marriage or residence. Resolves to true when it was saved.
+async function addLifeEntry(kind) {
+    const nodeId = detailsEditingId;
+    if (!nodeId) return false;
+    const msg = document.getElementById('detLifeMsg');
+    const say = (color, text) => { msg.style.color = color; msg.textContent = text; };
+    const val = (id) => document.getElementById(id).value.trim();
+    const editor = val('detEditor');
+    if (!editor) { say('#c00', 'Enter your name (below) so the change log shows who added this.'); return false; }
+    const body = { type: kind, personId: nodeId, editor, source: val('detLifeSource') };
+    if (kind === 'marriage') Object.assign(body, { spouseId: val('detMarSpouse'), date: val('detMarDate'), place: val('detMarPlace') });
+    else Object.assign(body, { date: val('detResDate'), place: val('detResPlace'), address: val('detResAddress') });
+    const buttons = [document.getElementById('detMarAdd'), document.getElementById('detResAdd')];
+    buttons.forEach(b => { b.disabled = true; });
+    say('#666', 'Saving...');
+    try {
+        localStorage.setItem('ft_editor', editor);
+        const response = await adminFetch(`/lifeEvents/${userName}`, { method: 'POST', body: JSON.stringify(body) });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            const detail = (result.details || []).map(d => d.error).join(' ');
+            say('#c00', `${result.error || 'Save failed.'} ${detail}`);
+            return false;
+        }
+        applyLifeData(result.individuals, result.personalEvents);
+        await loadOpenEdits();
+        if (detailsEditingId === nodeId) {
+            LIFE_INPUTS[kind].forEach(id => { document.getElementById(id).value = ''; });
+            renderDetailsLife(nodeId);
+        }
+        const warn = (result.warnings || []).map(w => w.warning).join(' ');
+        say(warn ? '#a60' : '#2e7d32', warn ? `Saved. Note: ${warn}` : `The ${kind} was saved and logged under Ancestry updates.`);
+        return true;
+    } catch (err) {
+        say('#c00', err.message);
+        return false;
+    } finally {
+        buttons.forEach(b => { b.disabled = false; });
+    }
+}
+
+// Brings the loaded tree in step with saved residences / marriages: the person's residences
+// (migration map, lifetime view) and their timeline events.
+function applyLifeData(individuals, events) {
+    for (const [id, ind] of Object.entries(individuals || {})) {
+        if (!dataJSON.individuals[id]) continue;
+        dataJSON.individuals[id].residences = ind.residences || [];
+        if (nodes.get(id)) nodes.update({ id, residences: ind.residences || [] });
+    }
+    if (!personalHistoryEvents) personalHistoryEvents = {};
+    for (const [id, pe] of Object.entries(events || {})) personalHistoryEvents[id] = { personId: id, name: pe.name, events: pe.events };
+    if (network) network.redraw();
+}
+
+// After an entry changes status, take the server's copy of the people involved.
+async function refreshLifeData(row) {
+    const ids = [row.personId, row.after && row.after.spouseId].filter(Boolean);
+    const get = async (route) => (await fetch(`${API_BASE_URL}/${route}/${userName}`, { headers: { ...authHeaders() } })).json();
+    const [fam, events] = await Promise.all([get('FamilyInfo'), get('PersonalHistoryEvents')]);
+    const pick = (map) => Object.fromEntries(ids.filter(id => map && map[id]).map(id => [id, map[id]]));
+    applyLifeData(pick(fam.individuals), pick(events));
+}
+
+async function onDetailsLifeClick(ev) {
+    const btn = ev.target.closest('button[data-undo]');
+    if (!btn) return;
+    const msg = document.getElementById('detLifeMsg');
+    btn.disabled = true;
+    try {
+        const response = await adminFetch(`/edits/${userName}/${encodeURIComponent(btn.dataset.undo)}`, {
+            method: 'PUT', body: JSON.stringify({ action: 'revert', editor: document.getElementById('detEditor').value.trim() })
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) { msg.style.color = '#c00'; msg.textContent = result.error || 'Could not undo that.'; return; }
+        await refreshLifeData(result.edit);
+        await loadOpenEdits();
+        if (detailsEditingId) renderDetailsLife(detailsEditingId);
+        msg.style.color = '#2e7d32';
+        msg.textContent = 'Taken back.';
+    } catch (err) {
+        msg.style.color = '#c00';
+        msg.textContent = err.message;
+    } finally {
+        btn.disabled = false;
+    }
+}
+
+function renderLifeRow(e) {
+    const when = e.createdAt ? new Date(e.createdAt).toISOString().slice(0, 10) : '';
+    const marriage = e.type === 'addMarriage';
+    const a = e.after || {};
+    const exists = dataJSON && dataJSON.individuals && dataJSON.individuals[e.personId];
+    const record = (m) => m ? [m.date || m.year, m.place].filter(Boolean).map(escHtml).join(', ') : '';
+    const change = marriage
+        ? `Marriage to <strong>${escHtml(a.spouseName || a.spouseId || '')}</strong>
+           <div>${e.baseValue ? `In Ancestry: <del>${record(e.baseValue)}</del> &rarr; change to ` : 'Enter in Ancestry: '}<strong>${record(a)}</strong></div>`
+        : `Add in Ancestry: <strong>${escHtml(a.date || '')}</strong> &middot; ${escHtml([a.address, a.place].filter(Boolean).join(', '))}`;
+    const buttons = [];
+    if (e.status === 'pending') buttons.push(['markEntered', 'Mark entered in Ancestry'], ['revert', 'Undo my entry']);
+    else if (e.status === 'entered') buttons.push(['markPending', 'Back to pending'], ['revert', 'Undo my entry']);
+    else if (e.status === 'conflict') {
+        if (e.conflictReason === 'not-in-import') buttons.push(['revert', 'Discard my entry']);
+        else buttons.push(['keepAncestry', "Keep Ancestry's"], ['reapplyMine', 'Re-apply mine']);
+    }
+    const conflict = e.status === 'conflict'
+        ? `<div class="editConflict">${e.conflictReason === 'not-in-import'
+            ? 'A person in this entry is not in the latest import.'
+            : `Ancestry now says: <strong>${record(e.ancestryValue) || '(no marriage record)'}</strong>`}</div>` : '';
+    return `<div class="editRow editRow-${escHtml(e.status)}">
+        <div class="editRowHead">
+            <span class="editPerson" ${exists ? `data-focus="${escHtml(e.personId)}"` : ''}>${escHtml(e.personName || e.personId)}</span>
+            <span class="editField">${marriage ? 'Marriage' : 'New residence'}</span>
+            <span class="editStatus editStatus-${escHtml(e.status)}">${escHtml(EDIT_STATUS_LABEL[e.status] || e.status)}</span>
+        </div>
+        <div class="editChange">${change}</div>
+        ${conflict}
+        <div class="editMeta">${escHtml([e.source, e.note].filter(Boolean).join(' - ') || 'no source recorded')} &middot; ${escHtml(e.editor || '')} &middot; ${escHtml(when)}</div>
+        ${buttons.length ? `<div class="editActions">${buttons.map(([act, t]) => `<button type="button" class="editsBtn" data-action="${act}" data-edit="${escHtml(e.editId)}">${escHtml(t)}</button>`).join('')}</div>` : ''}
+    </div>`;
+}
+
+// What the GEDCOM import would do with the residences and marriages entered here.
+function renderLifePlan(p) {
+    if (!p) return '';
+    const parts = [];
+    const list = (items) => items.map(x => `${escHtml(x.person)} (${escHtml(x.kind)}: ${escHtml(x.entry)})`).join('; ');
+    if (p.reapply) parts.push(`<li><strong>${p.reapply}</strong> entry(ies) not in Ancestry yet will be kept.</li>`);
+    if (p.confirmed && p.confirmed.length) parts.push(`<li><strong>${p.confirmed.length}</strong> are now in Ancestry and will be marked confirmed: ${list(p.confirmed)}.</li>`);
+    if (p.conflicts && p.conflicts.length) parts.push(`<li style="color:#a60;"><strong>${p.conflicts.length}</strong> conflict(s); Ancestry's version is shown and the entry is flagged under Ancestry updates: ${p.conflicts.map(x => `${escHtml(x.person)}: you entered <strong>${escHtml(x.entry)}</strong>; ${x.reason === 'not-in-import' ? 'a person is not in this import' : `Ancestry has <strong>${escHtml(x.ancestry || 'nothing')}</strong>`}`).join('; ')}.</li>`);
+    if (!parts.length) return '';
+    return `<div style="margin-top:8px; padding:8px; background:#f7fbff; border:1px solid #cfe3f7; border-radius:6px; font-size:13px;">
+        <strong>Residences and marriages entered in this app</strong><ul style="margin:4px 0 0 18px; padding:0;">${parts.join('')}</ul></div>`;
+}
+
 // ---- Add Relative (phase C): a new person plus the link to an existing one ----
 let relativeAnchorId = null;
 function openRelativeEditor(nodeId) {
@@ -1369,7 +1606,7 @@ function openRelativeEditor(nodeId) {
     if (!ind) { showError('Select a person first.'); return; }
     relativeAnchorId = nodeId;
     document.getElementById('relTitle').textContent = `Add or link a relative of ${ind.name || nodeId}`;
-    for (const id of ['relName', 'relBirthDate', 'relBirthPlace', 'relDeathDate', 'relDeathPlace', 'relSource', 'relSearch']) document.getElementById(id).value = '';
+    for (const id of ['relName', 'relBirthDate', 'relBirthPlace', 'relDeathDate', 'relDeathPlace', 'relSource', 'relSearch', 'relMarDate', 'relMarPlace']) document.getElementById(id).value = '';
     document.getElementById('relMode').value = 'new';
     relChosenId = null;
     document.getElementById('relChosen').textContent = '';
@@ -1397,6 +1634,7 @@ function closeRelativeEditor() {
 function relationChanged() {
     const rel = document.getElementById('relRelation').value;
     document.getElementById('relOtherParentGroup').style.display = rel === 'child' ? '' : 'none';
+    document.getElementById('relMarriageGroup').style.display = rel === 'spouse' ? '' : 'none';
     const sex = document.getElementById('relSex');
     const existing = document.getElementById('relMode').value === 'existing';
     if (!existing && (rel === 'father' || rel === 'mother')) { sex.value = rel === 'father' ? 'M' : 'F'; sex.disabled = true; }
@@ -1446,6 +1684,12 @@ function relSearchPick(ev) {
     document.getElementById('relSearchResults').innerHTML = '';
     document.getElementById('relSearch').value = '';
 }
+function relationMarriage(relation) {
+    if (relation !== 'spouse') return undefined;
+    const date = document.getElementById('relMarDate').value.trim();
+    const place = document.getElementById('relMarPlace').value.trim();
+    return date || place ? { date, place } : undefined;
+}
 async function saveRelative() {
     if (!relativeAnchorId) return;
     if (document.getElementById('relMode').value === 'existing') return saveLink();
@@ -1467,6 +1711,7 @@ async function saveRelative() {
                 anchorId: relativeAnchorId,
                 relation,
                 otherParentId: relation === 'child' ? (document.getElementById('relOtherParent').value || undefined) : undefined,
+                marriage: relationMarriage(relation),
                 person: {
                     name,
                     sex: document.getElementById('relSex').value,
@@ -1489,8 +1734,10 @@ async function saveRelative() {
         // The layout is built at load from birth years, so reload and bring the new person into view.
         try { sessionStorage.setItem('ft_pending_focus', result.personId); } catch (_) { /* fine: just no auto-focus */ }
         msg.style.color = '#2e7d32';
-        msg.textContent = 'Added and logged. Reloading the tree...';
-        setTimeout(() => location.reload(), 600);
+        const warned = (result.warnings || []).filter(w => w.field === 'marriage').map(w => w.warning).join(' ');
+        if (warned) msg.style.color = '#a60';
+        msg.textContent = `Added and logged. ${warned} Reloading the tree...`;
+        setTimeout(() => location.reload(), warned ? 4500 : 600);
     } catch (err) {
         msg.style.color = '#c00';
         msg.textContent = err.message;
@@ -1516,6 +1763,7 @@ async function saveLink() {
                 anchorId: relativeAnchorId,
                 relation,
                 otherId: relChosenId,
+                marriage: relationMarriage(relation),
                 otherParentId: relation === 'child' ? (document.getElementById('relOtherParent').value || undefined) : undefined,
                 source: document.getElementById('relSource').value.trim(),
                 editor
@@ -1525,8 +1773,10 @@ async function saveLink() {
         if (!response.ok) { msg.style.color = '#c00'; msg.textContent = result.error || 'Could not link them.'; return; }
         try { sessionStorage.setItem('ft_pending_focus', relativeAnchorId); } catch (_) { /* fine */ }
         msg.style.color = '#2e7d32';
-        msg.textContent = 'Linked and logged. Reloading the tree...';
-        setTimeout(() => location.reload(), 600);
+        const warned = (result.warnings || []).filter(w => w.field === 'marriage').map(w => w.warning).join(' ');
+        if (warned) msg.style.color = '#a60';
+        msg.textContent = `Linked and logged. ${warned} Reloading the tree...`;
+        setTimeout(() => location.reload(), warned ? 4500 : 600);
     } catch (err) {
         msg.style.color = '#c00';
         msg.textContent = err.message;
@@ -1838,6 +2088,7 @@ function renderAdditionRow(e) {
 function renderEditRow(e) {
     if (e.type === 'addPerson' || e.type === 'addRelationship') return renderAdditionRow(e);
     if (e.type === 'removePerson') return renderRemovalRow(e);
+    if (isLifeType(e.type)) return renderLifeRow(e);
     if (e.type && e.type !== 'field') return renderAuditRow(e);
     const when = e.createdAt ? new Date(e.createdAt).toISOString().slice(0, 10) : '';
     const exists = dataJSON && dataJSON.individuals && dataJSON.individuals[e.personId];
@@ -1887,7 +2138,9 @@ async function onEditsBodyClick(ev) {
             return;
         }
         // a re-apply or an undo changes the live value: refresh the person from the server copy
-        if (btn.dataset.action === 'reapplyMine' || btn.dataset.action === 'revert') {
+        if (result.edit && isLifeType(result.edit.type)) {
+            await refreshLifeData(result.edit);
+        } else if (btn.dataset.action === 'reapplyMine' || btn.dataset.action === 'revert') {
             const fam = await (await fetch(`${API_BASE_URL}/FamilyInfo/${userName}`, { headers: { ...authHeaders() } })).json();
             const id = result.edit.personId;
             if (fam.individuals && fam.individuals[id]) {
@@ -2307,7 +2560,7 @@ function startGuidedTour(rootNodeId) {
             text: admin
                 ? `With someone pinned:<br>
                    &bull; <b>Make Root</b>: redraw the tree around them<br>
-                   &bull; <b>Edit Details</b>: name, sex, dates and places, plus their short description, biography and key facts<br>
+                   &bull; <b>Edit Details</b>: name, sex, dates and places, marriage dates and residences, plus their short description, biography and key facts<br>
                    &bull; <b>History</b>: who changed what on this person<br>
                    &bull; <b>Add Relative</b>: add a new child, parent or spouse, or link someone already in the tree<br>
                    &bull; <b>Delete Individual</b>: hide or remove a person (you can restore them later)`
@@ -6099,6 +6352,7 @@ function lifetimeFocus() {
     report(kids, "child", "children", "a birth date");
     focus.unplacedNote = parts.join(", ");
     focus.unplacedDetail = details.join(". ");
+    focus.homes = HistoryEvents.residenceSegments(dataJSON && dataJSON.individuals ? dataJSON.individuals[focus.id] : null, focus.life);
     return focus;
 }
 
@@ -6161,24 +6415,61 @@ function roundedRect(ctx, x, y, w, h, r) {
     ctx.closePath();
 }
 
+// The towns lived in, one coloured segment each, on the same year scale as the life bar above.
+function drawResidenceRow(ctx, homes, toX, y, h, viewW) {
+    const colours = [["#cfe3f7", "#4a7fb5"], ["#d6eed3", "#4f8f4a"], ["#fde5b4", "#b9821c"], ["#ead7f2", "#8a5aa8"],
+                     ["#f8d2d2", "#b25a5a"], ["#d0eeed", "#3f8f8c"], ["#e7e0c8", "#8a7b45"], ["#dcdef6", "#5a62a8"]];
+    const byTown = new Map();                         // a town keeps its colour if the person moves back
+    ctx.font = "11px Arial";
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "center";
+    homes.segments.forEach((s) => {
+        const xl = toX(s.to), xr = toX(s.from);
+        if (!Number.isFinite(xl) || !Number.isFinite(xr) || xr < 0 || xl > viewW) return;
+        const town = s.town.toLowerCase().replace(/\s/g, "");
+        if (!byTown.has(town)) byTown.set(town, colours[byTown.size % colours.length]);
+        const [fill, line] = byTown.get(town);
+        const w = Math.max(xr - xl, 2);
+        ctx.fillStyle = fill;
+        ctx.fillRect(xl, y, w, h);
+        ctx.strokeStyle = line;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(xl + 0.5, y + 0.5, Math.max(w - 1, 1), h - 1);
+        const seen = Math.max(xl, 0), end = Math.min(xr, viewW);      // label the part on screen, only if it fits
+        if (ctx.measureText(s.town).width + 6 <= end - seen) {
+            ctx.fillStyle = "#222";
+            ctx.fillText(s.town, (seen + end) / 2, y + h / 2 + 0.5);
+        }
+        const lines = s.records.map((r) => r.year + "  " + (r.kind === "Residence" ? "" : r.kind + ": ") + r.text);
+        if (lines.length > 9) lines.splice(8, lines.length - 8, "\u2026 and " + (lines.length - 8) + " more");
+        const hw = Math.max(w, 8);                    // a sliver can still be pointed at
+        historyHits.push({ x: xl - (hw - w) / 2, y, w: hw, h,
+            event: { label: s.town, years: s.first === s.last ? String(s.first) : "records " + s.first + "\u2013" + s.last,
+                     description: lines.join("\n") },
+            note: "" });
+    });
+    ctx.textAlign = "left";
+}
+
 // Drawn in afterDrawing, on top of the tree: the gold life bar with a large icon for each milestone. Icons that
 // would collide fan out sideways, with a line down to their true year.
 function drawLifetimeLayer(ctx) {
     lifePanelRect = null;
     lifeKeepRect = null;
     if (historyEventsOn && lifeFrame) {
-        const { focus, toX, viewW, viewH, baseY, laneH } = lifeFrame;
+        const { focus, toX, viewW, viewH, baseY, laneH, homesH } = lifeFrame;
         const { name, life, marks } = focus;
         const xl = toX(life.end + 1), xr = toX(life.birth);
         if (Number.isFinite(xl) && Number.isFinite(xr) && xr >= 0 && xl <= viewW) {
             const R = 18, STEP = 42, LEAD = 16, CAPTION = 14;
-            const height = CAPTION + 2 * R + LEAD + laneH;
+            const height = CAPTION + 2 * R + LEAD + laneH + homesH;
             let barY = lifeFrame.barY;                                   // just above the event lanes
             // If that would cover the very person being shown, draw it near the top instead.
             const box = network.getBoundingBox(focus.id);
             if (box) {
                 const tl = network.canvasToDOM({ x: box.left, y: box.top }), br = network.canvasToDOM({ x: box.right, y: box.bottom });
-                if (br.y > barY + laneH - height - 6 && tl.y < barY + laneH && br.x > xl && tl.x < xr) barY = 150 + height - laneH;
+                const bottom = barY + laneH + homesH;
+                if (br.y > bottom - height - 6 && tl.y < bottom && br.x > xl && tl.x < xr) barY = 150 + height - laneH - homesH;
             }
             const iconY = barY - LEAD - R;
             const shown = marks.map((m) => ({ m, tx: toX(m.year + 0.5) })).filter((o) => Number.isFinite(o.tx) && o.tx > -R && o.tx < viewW + R);
@@ -6199,7 +6490,7 @@ function drawLifetimeLayer(ctx) {
             // a light card behind the bar and icons so they read clearly over the tree
             const left = Math.max(0, Math.min(Math.max(xl, 0), tx, ...centres.map((c) => c - R)) - 6);
             const right = Math.min(viewW, Math.max(Math.min(xr, viewW), tx + tw, ...centres.map((c) => c + R)) + 6);
-            const top = barY + laneH - height - 4;
+            const top = barY + laneH + homesH - height - 4;
             roundedRect(ctx, left, top, right - left, height + 8, 8);
             ctx.fillStyle = "rgba(255,253,244,0.93)";
             ctx.fill();
@@ -6225,6 +6516,8 @@ function drawLifetimeLayer(ctx) {
             historyHits.push({ x: Math.min(xl, tx), y: barY, w: Math.max(xr, tx + tw) - Math.min(xl, tx), h: laneH,
                 event: { label: name, years: span, description: focus.unplacedDetail },
                 note: life.status === "died" ? "Lived about " + (life.end - life.birth) + " years" : "" });
+
+            if (homesH) drawResidenceRow(ctx, focus.homes, toX, barY + laneH + 2, laneH, viewW);
 
             shown.forEach((o, i) => {
                 const { m } = o, c = centres[i], st = MILESTONE_STYLE[m.type];
@@ -6331,13 +6624,14 @@ function drawHistoryStrip(ctx, yearToNetworkX) {
     if (focus) {
         // A faint band marks their years behind the tree; the bar and icons are drawn later, on top.
         const lanes = items.reduce((n, it) => Math.max(n, it.lane + 1), 0);
-        const barY = baseY - (lanes + 1) * (laneH + laneGap) - 6;
+        const homesH = focus.homes.segments.length ? laneH + laneGap : 0;     // the residence row under the bar
+        const barY = baseY - (lanes + 1) * (laneH + laneGap) - 6 - homesH;
         const xl = toX(focus.life.end + 1), xr = toX(focus.life.birth);
         if (Number.isFinite(xl) && Number.isFinite(xr)) {
             ctx.fillStyle = "rgba(255,190,0,0.10)";
             ctx.fillRect(xl, barY, xr - xl, baseY - barY);
         }
-        lifeFrame = { focus, toX, barY, baseY, viewW, viewH, laneH };
+        lifeFrame = { focus, toX, barY, baseY, viewW, viewH, laneH, homesH };
     }
     ctx.restore();
 }
@@ -6794,6 +7088,9 @@ async function startApp() {
     document.getElementById("relCancelBtn").addEventListener("click", closeRelativeEditor);
     document.getElementById("relativeModal").addEventListener("click", (e) => { if (e.target.id === "relativeModal") closeRelativeEditor(); });
     document.getElementById("detailsSaveBtn").addEventListener("click", saveDetails);
+    document.getElementById("detMarAdd").addEventListener("click", () => addLifeEntry("marriage"));
+    document.getElementById("detResAdd").addEventListener("click", () => addLifeEntry("residence"));
+    document.getElementById("detLife").addEventListener("click", onDetailsLifeClick);
     document.getElementById("detailsCancelBtn").addEventListener("click", closeDetailsEditor);
     document.getElementById("detailsModal").addEventListener("click", (e) => { if (e.target.id === "detailsModal") closeDetailsEditor(); });
     document.getElementById("gedImportCancelBtn").addEventListener("click", closeGedImportModal);

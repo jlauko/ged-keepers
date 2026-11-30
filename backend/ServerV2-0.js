@@ -322,6 +322,7 @@ const { saveTreeData } = require("./lib/saveTreeData");
 const { diffTreeData } = require("./lib/diffTreeData");
 const { diffLocationGroups } = require("./lib/diffLocationGroups");
 const personEdits = require("./lib/personEdits");
+const { validateMarriage, describeEntry, describeMarriage } = require("./lib/lifeEvents");
 const bulkEdits = require("./lib/bulkEdits");
 const auditLog = require("./lib/auditLog");
 // ---------------------------------------------------------
@@ -652,6 +653,7 @@ app.post("/importGedcom/:username/preview", requireAdmin, gedUploadField, async 
         summary.edits = personEdits.summarize(await personEdits.planImport(tree, parsed));
         summary.additions = personEdits.summarizeAdditions(await personEdits.planAdditions(tree, parsed));
         summary.removals = personEdits.summarizeRemovals(await personEdits.planRemovals(tree, parsed));
+        summary.lifeEvents = personEdits.summarizeLife(await personEdits.planLifeImport(tree, parsed, await personEdits.planAdditions(tree, parsed)));
 
         // Best-effort archive of the raw upload to R2, so there's a durable
         // copy of the source file without depending on git. Not fatal if
@@ -686,10 +688,14 @@ app.post("/importGedcom/:username/confirm", requireAdmin, async (req, res) => {
         personEdits.applyRemovalsPlan(removePlan, data);
         const addPlan = await personEdits.planAdditions(tree, data);
         personEdits.applyAdditionsPlan(addPlan, data);
+        // Residences and marriages entered here go on last: they may belong to added people.
+        const lifePlan = await personEdits.planLifeImport(tree, data, addPlan);
+        personEdits.applyLifePlan(lifePlan, data);
         const summary = await saveTreeData(tree, data);
         summary.edits = await personEdits.commitPlan(tree, plan);
         summary.removals = await personEdits.commitRemovals(tree, removePlan);
         summary.additions = await personEdits.commitAdditions(tree, addPlan);
+        summary.lifeEvents = await personEdits.commitLife(tree, lifePlan);
         console.log("GEDCOM import confirmed for", tree, JSON.stringify(summary));
         res.json({ success: true, summary });
     } catch (err) {
@@ -724,14 +730,50 @@ app.put("/person/:username/:personId", requireAdmin, async (req, res) => {
     }
 });
 
+// A marriage date given while adding or linking a spouse is checked before
+// anything is written, then saved as its own entry (see POST /lifeEvents).
+const wantsMarriage = (relation, m) => relation === "spouse" && !!m && !!(String(m.date || "").trim() || String(m.place || "").trim());
+function checkMarriage(relation, marriage) {
+    if (!wantsMarriage(relation, marriage)) return;
+    const v = validateMarriage(marriage);
+    if (!v.ok) throw new personEdits.EditError(400, "The marriage details are not valid, so nothing was saved.", v.errors);
+}
+async function addMarriageWithLink(tree, relation, anchorId, spouseId, marriage, meta, result) {
+    if (!wantsMarriage(relation, marriage)) return;
+    try {
+        await personEdits.addMarriage(tree, anchorId, { spouseId, date: marriage.date, place: marriage.place }, meta);
+    } catch (err) {
+        result.warnings = [...(result.warnings || []), { field: "marriage", warning: `The spouse was saved, but not the marriage: ${err.message}` }];
+    }
+}
+
+// A residence or a marriage, with its date: { type: "residence"|"marriage",
+// personId, spouseId (marriage), date, place, address (residence), ... }.
+app.post("/lifeEvents/:username", requireAdmin, async (req, res) => {
+    const tree = req.params.username.toLowerCase();
+    const { type, personId, spouseId, date, place, address, note, source, editor } = req.body || {};
+    try {
+        if (type !== "residence" && type !== "marriage") throw new personEdits.EditError(400, 'type must be "residence" or "marriage".');
+        if (!personId) throw new personEdits.EditError(400, "Choose the person.");
+        const meta = { note, source, editor: editor || req.user.username };
+        const result = type === "residence"
+            ? await personEdits.addResidence(tree, personId, { date, place, address }, meta)
+            : await personEdits.addMarriage(tree, personId, { spouseId, date, place }, meta);
+        res.json({ success: true, ...result });
+    } catch (err) {
+        sendEditError(res, err, "Error saving the entry");
+    }
+});
+
 // Add a child / father / mother / spouse (a new person plus the link to an existing one).
 app.post("/additions/:username", requireAdmin, async (req, res) => {
     const tree = req.params.username.toLowerCase();
-    const { anchorId, relation, person, otherParentId, note, source, editor } = req.body || {};
+    const { anchorId, relation, person, otherParentId, marriage, note, source, editor } = req.body || {};
     try {
-        const result = await personEdits.addRelative(tree, {
-            anchorId, relation, person, otherParentId, note, source, editor: editor || req.user.username,
-        });
+        const meta = { note, source, editor: editor || req.user.username };
+        checkMarriage(relation, marriage);
+        const result = await personEdits.addRelative(tree, { anchorId, relation, person, otherParentId, ...meta });
+        await addMarriageWithLink(tree, relation, anchorId, result.personId, marriage, meta, result);
         res.json({ success: true, ...result });
     } catch (err) {
         sendEditError(res, err, "Error adding the person");
@@ -776,11 +818,12 @@ app.delete("/person/:username/:personId", requireAdmin, async (req, res) => {
 // Link two people who are already in the tree ("otherId is the <relation> of anchorId").
 app.post("/additions/:username/link", requireAdmin, async (req, res) => {
     const tree = req.params.username.toLowerCase();
-    const { anchorId, relation, otherId, otherParentId, note, source, editor } = req.body || {};
+    const { anchorId, relation, otherId, otherParentId, marriage, note, source, editor } = req.body || {};
     try {
-        const result = await personEdits.linkExisting(tree, {
-            anchorId, relation, otherId, otherParentId, note, source, editor: editor || req.user.username,
-        });
+        const meta = { note, source, editor: editor || req.user.username };
+        checkMarriage(relation, marriage);
+        const result = await personEdits.linkExisting(tree, { anchorId, relation, otherId, otherParentId, ...meta });
+        await addMarriageWithLink(tree, relation, anchorId, otherId, marriage, meta, result);
         res.json({ success: true, ...result });
     } catch (err) {
         sendEditError(res, err, "Error linking the people");
@@ -825,6 +868,17 @@ app.get("/edits/:username/export.csv", requireAdmin, async (req, res) => {
                     e.personName, e.personId, e.type === "addPerson" ? "New person" : "New relationship", "", text,
                     [e.source, e.note].filter(Boolean).join(" - "), e.editor,
                     e.createdAt ? new Date(e.createdAt).toISOString().slice(0, 10) : "", e.status, "",
+                ].map(csvCell).join(","));
+                continue;
+            }
+            if (e.type === "addResidence" || e.type === "addMarriage") {
+                const marriage = e.type === "addMarriage";
+                lines.push([
+                    e.personName, e.personId, marriage ? "Marriage" : "New residence",
+                    marriage ? describeMarriage(e.baseValue) : "",
+                    marriage ? `Married ${describeEntry(e)}` : `Add residence: ${describeEntry(e)}`,
+                    [e.source, e.note].filter(Boolean).join(" - "), e.editor,
+                    e.createdAt ? new Date(e.createdAt).toISOString().slice(0, 10) : "", e.status, describeMarriage(e.ancestryValue),
                 ].map(csvCell).join(","));
                 continue;
             }

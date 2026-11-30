@@ -500,6 +500,147 @@ const T = "edits-test-tree";
     assert.equal((await TreeEdit.findOne({ tree: T5, editId: l3.edits[0].editId }).lean()).status, "pending", "a link Ancestry lacks stays pending");
     console.log("ok: linking existing people (spouse, child, mother), contradictions refused, undo, confirmed by import");
 
+    // ---- 11. residences and marriages entered in the app ----
+    const T6 = "edits-test-tree-6";
+    const lifeGed = (people, fams) => {
+      const lines = ["0 HEAD", "1 CHAR UTF-8"];
+      for (const p of people) {
+        lines.push(`0 ${p.id} INDI`, `1 NAME ${p.name}`, `1 SEX ${p.sex || "M"}`, "1 BIRT", `2 DATE ${p.bd}`);
+        for (const [d, place] of p.resi || []) lines.push("1 RESI", `2 DATE ${d}`, `2 PLAC ${place}`);
+      }
+      for (const f of fams) {
+        lines.push(`0 ${f.id} FAM`, `1 HUSB ${f.h}`, `1 WIFE ${f.w}`);
+        if (f.md || f.mp) {
+          lines.push("1 MARR");
+          if (f.md) lines.push(`2 DATE ${f.md}`);
+          if (f.mp) lines.push(`2 PLAC ${f.mp}`);
+        }
+      }
+      lines.push("0 TRLR");
+      return lines.join("\n") + "\n";
+    };
+    const al = { id: "@I1@", name: "Al /Stone/", bd: "1890", resi: [["1920", NY]] };
+    const bea = { id: "@I2@", name: "Bea /Hill/", sex: "F", bd: "1895" };
+    const cy = { id: "@I3@", name: "Cy /Reed/", bd: "1891" };
+    const dot = { id: "@I4@", name: "Dot /Lane/", sex: "F", bd: "1893" };
+    const fams11 = [{ id: "@F1@", h: "@I1@", w: "@I2@", md: "1915", mp: NY }, { id: "@F2@", h: "@I3@", w: "@I4@" }];
+    const people11 = [al, bea, cy, dot];
+    await saveTreeData(T6, importGedcom(lifeGed(people11, fams11)));
+    const ind6 = async (id) => (await TreeData.findOne({ tree: T6 }).lean()).individuals[id];
+    const events6 = async (id, type) => ((await PersonalEvent.findOne({ tree: T6, personId: id }).lean()) || { events: [] }).events.filter((e) => e.type === type);
+    const wed6 = async (id) => (await events6(id, "Marriage")).map((e) => `${e.startYear} ${e.label}`);
+    const row6 = (editId) => TreeEdit.findOne({ tree: T6, editId }).lean();
+
+    // 11a. a residence
+    const home1 = await pe.addResidence(T6, "@I1@", { date: "1930", place: SK }, { editor: "Joe", source: "census" });
+    assert.deepEqual((await ind6("@I1@")).residences.map((r) => r.date), ["1920", "1930"]);
+    assert.equal((await events6("@I1@", "Residence")).length, 2);
+    assert.equal(home1.edit.status, "pending");
+    await assert.rejects(pe.addResidence(T6, "@I1@", { date: "1930", place: SK }, {}), /already has a residence/);
+    await assert.rejects(pe.addResidence(T6, "@I1@", { date: "1920", place: NY }, {}), /already has a residence/);
+    await assert.rejects(pe.addResidence(T6, "@I1@", { date: "", place: NY }, {}), /not valid/);
+    await assert.rejects(pe.addResidence(T6, "@I404@", { date: "1930", place: NY }, {}), /No person/);
+
+    // 11b. a missing marriage date; only for spouses
+    await assert.rejects(pe.addMarriage(T6, "@I1@", { spouseId: "@I4@", date: "1920" }, {}), /not listed as a spouse/);
+    const cyWed = await pe.addMarriage(T6, "@I3@", { spouseId: "@I4@", date: "3 MAY 1912", place: NY }, { editor: "Joe" });
+    assert.deepEqual(await wed6("@I3@"), ["1912 Married Dot Lane"]);
+    assert.deepEqual(await wed6("@I4@"), ["1912 Married Cy Reed"]);
+    assert.equal(cyWed.edit.baseValue, null);
+
+    // 11c. correcting Ancestry's date, correcting the correction, and undo
+    await assert.rejects(pe.addMarriage(T6, "@I1@", { spouseId: "@I2@", date: "1915", place: NY }, {}), /already records/);
+    const first = await pe.addMarriage(T6, "@I1@", { spouseId: "@I2@", date: "1916", place: NY }, { editor: "Joe" });
+    assert.deepEqual(await wed6("@I1@"), ["1916 Married Bea Hill"]);
+    assert.equal(first.edit.baseValue.year, 1915);
+    const second = await pe.addMarriage(T6, "@I2@", { spouseId: "@I1@", date: "1917", place: NY }, { editor: "Joe" });
+    assert.equal((await row6(first.edit.editId)).status, "superseded");
+    assert.equal(second.edit.baseValue.year, 1915, "the base stays Ancestry's value");
+    assert.deepEqual(await wed6("@I1@"), ["1917 Married Bea Hill"]);
+    assert.deepEqual(await wed6("@I2@"), ["1917 Married Al Stone"]);
+    await pe.setEditStatus(T6, second.edit.editId, "revert", { by: "Joe" });
+    assert.deepEqual(await wed6("@I1@"), ["1915 Married Bea Hill"]);
+    assert.deepEqual(await wed6("@I2@"), ["1915 Married Al Stone"]);
+    const third = await pe.addMarriage(T6, "@I1@", { spouseId: "@I2@", date: "1916", place: NY }, { editor: "Joe" });
+
+    // 11d. editing a person leaves the entries in place; a person with entries cannot be deleted
+    await pe.applyPersonEdit(T6, "@I1@", { birthdate: "1889" }, { editor: "Joe" });
+    assert.deepEqual(await wed6("@I1@"), ["1916 Married Bea Hill"]);
+    await assert.rejects(pe.removePerson(T6, "@I3@", {}), /Undo those first/);
+
+    // 11e. a reimport that changes nothing keeps all three
+    const reimport = async (people, fams) => {
+      const parsed = importGedcom(lifeGed(people, fams));
+      const editPlan = await pe.planImport(T6, parsed);
+      pe.applyPlan(editPlan, parsed);
+      const addPlan = await pe.planAdditions(T6, parsed);
+      pe.applyAdditionsPlan(addPlan, parsed);
+      const lifePlan = await pe.planLifeImport(T6, parsed, addPlan);
+      const summary = pe.summarizeLife(lifePlan);
+      pe.applyLifePlan(lifePlan, parsed);
+      await saveTreeData(T6, parsed);
+      await pe.commitPlan(T6, editPlan);
+      await pe.commitAdditions(T6, addPlan);
+      await pe.commitLife(T6, lifePlan);
+      return summary;
+    };
+    let s = await reimport(people11, fams11);
+    assert.equal(s.reapply, 3);
+    assert.deepEqual((await ind6("@I1@")).residences.map((r) => r.date), ["1920", "1930"]);
+    assert.deepEqual(await wed6("@I1@"), ["1916 Married Bea Hill"]);
+    assert.deepEqual(await wed6("@I3@"), ["1912 Married Dot Lane"]);
+
+    // 11f. Ancestry catches up on two, and disagrees about the third
+    const al2 = { ...al, resi: [["1920", NY], ["1930", SK]] };
+    const fams11b = [{ id: "@F1@", h: "@I1@", w: "@I2@", md: "1918", mp: NY }, { id: "@F2@", h: "@I3@", w: "@I4@", md: "3 MAY 1912", mp: NY }];
+    s = await reimport([al2, bea, cy, dot], fams11b);
+    assert.equal(s.confirmed.length, 2);
+    assert.equal(s.conflicts.length, 1);
+    assert.equal((await row6(home1.edit.editId)).status, "confirmed");
+    assert.equal((await row6(cyWed.edit.editId)).status, "confirmed");
+    assert.equal((await row6(third.edit.editId)).status, "conflict");
+    assert.deepEqual((await ind6("@I1@")).residences.map((r) => r.date), ["1920", "1930"], "no duplicate residence");
+    assert.deepEqual(await wed6("@I1@"), ["1918 Married Bea Hill"], "Ancestry's value shows during a conflict");
+
+    // 11g. re-apply mine, which then survives the same export; then keep Ancestry's on a fresh conflict
+    await pe.setEditStatus(T6, third.edit.editId, "reapplyMine", { by: "Joe" });
+    assert.deepEqual(await wed6("@I1@"), ["1916 Married Bea Hill"]);
+    s = await reimport([al2, bea, cy, dot], fams11b);
+    assert.equal(s.reapply, 1);
+    assert.deepEqual(await wed6("@I2@"), ["1916 Married Al Stone"]);
+    await reimport([al2, bea, cy, dot], [{ ...fams11b[0], md: "1919" }, fams11b[1]]);
+    await pe.setEditStatus(T6, third.edit.editId, "keepAncestry", { by: "Joe" });
+    assert.equal((await row6(third.edit.editId)).status, "dismissed");
+    assert.deepEqual(await wed6("@I1@"), ["1919 Married Bea Hill"]);
+
+    // 11h. entries on a person added in the app survive rebuilds, then follow them to their Ancestry id
+    const added = await pe.addRelative(T6, { anchorId: "@I3@", relation: "spouse", person: { name: "Eve Moss", sex: "F", birthdate: "1900" }, editor: "Joe" });
+    const eve = added.personId;
+    const eveWed = await pe.addMarriage(T6, "@I3@", { spouseId: eve, date: "1925" }, { editor: "Joe" });
+    const eveHome = await pe.addResidence(T6, eve, { date: "1927", place: NY }, { editor: "Joe" });
+    await pe.applyPersonEdit(T6, eve, { birthplace: SK }, { editor: "Joe" });
+    assert.equal((await ind6(eve)).residences.length, 1);
+    assert.deepEqual(await wed6(eve), ["1925 Married Cy Reed"]);
+    assert.ok((await wed6("@I3@")).includes("1925 Married Eve Moss"));
+    s = await reimport([al2, bea, cy, dot], fams11b);
+    assert.equal((await ind6(eve)).residences.length, 1);
+    assert.deepEqual(await wed6(eve), ["1925 Married Cy Reed"]);
+
+    const eveNative = { id: "@I9@", name: "Eve /Moss/", sex: "F", bd: "1900" };
+    s = await reimport([al2, bea, cy, dot, eveNative], [...fams11b, { id: "@F3@", h: "@I3@", w: "@I9@" }]);
+    assert.equal((await ind6("@I9@")).residences.length, 1, "the residence moved to the Ancestry person");
+    assert.deepEqual(await wed6("@I9@"), ["1925 Married Cy Reed"]);
+    assert.equal((await row6(eveWed.edit.editId)).after.spouseId, "@I9@");
+    assert.equal((await row6(eveHome.edit.editId)).personId, "@I9@");
+
+    // 11i. taking back an added person takes their marriage with them
+    const fay = (await pe.addRelative(T6, { anchorId: "@I1@", relation: "spouse", person: { name: "Fay Ng", sex: "F" }, editor: "Joe" }));
+    const fayWed = await pe.addMarriage(T6, "@I1@", { spouseId: fay.personId, date: "1940" }, { editor: "Joe" });
+    await pe.removePerson(T6, fay.personId, { editor: "Joe" });
+    assert.equal((await row6(fayWed.edit.editId)).status, "reverted");
+    assert.deepEqual(await wed6("@I1@"), ["1918 Married Bea Hill"]);
+    console.log("ok: residences and marriages: add, correct, undo, reimport, conflicts, added people");
+
     console.log("\nALL INTEGRATION CHECKS PASSED");
   } finally {
     if (!USE_FAKE) {

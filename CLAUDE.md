@@ -115,7 +115,8 @@ date and place (phase A) and adding people/relationships (phase C: synthetic
 `@S<n>@` / `@FS<n>@` ids laid over every import) are supported in-app and
 *do* survive a reimport — see "Editing a person's core fields" and "Adding
 people and relationships" below and `design/tree-editing.md`. What's described
-here still applies to residences and to editing a native family directly.
+here still applies to changing or removing a residence that came from Ancestry, and to editing a native family
+directly (new residences and marriage dates are supported: see "Residences and marriages").
 
 Originally: there was **no in-app way to edit an individual's core fields**
 (name/birthdate/birthplace/etc.) or add a person directly — `individuals`/
@@ -186,7 +187,7 @@ next GEDCOM import until Ancestry catches up.
   `ft_editor`) because there is one admin login per tree. Research scripts can
   call the same routes with the admin token and `editor: "Claude research"`.
 - Limits: map clusters and the timeline are built at load, so they catch up on
-  the next page load; residences and families are not covered yet.
+  the next page load; new residences and marriage dates are covered separately (below); families are not editable.
 - **Audit trail (phase B)**: biography/summary/facts saves, attachment add /
   remove / rename / display-photo changes, file uploads and deletions, and
   node-info deletions are logged as `TreeEdit` entries with status `logged`
@@ -214,6 +215,25 @@ flagged (`conflict`) in Ancestry updates for a human to pick.
   reloads after an add (layout is built from birth years at load).
 - Do not create `@S` ids by hand: always use the route, so the log and overlay
   stay in step.
+
+### Residences and marriages (Nov 2026)
+Design: `design/tree-editing.md` ("Residences and marriages"). New dated residences, and marriage dates (new, missing
+or corrected), are `TreeEdit` rows `type: addResidence` / `addMarriage`, laid over the tree like added people.
+Pure rules: `lib/lifeEvents.js` (`test/lifeEvents.test.js`); Mongo work: `lib/lifeEventOps.js`.
+- `POST /lifeEvents/:username` `{ type: residence|marriage, personId, spouseId, date, place, address, source, note, editor }`
+  (`requireAdmin`). A date with a four-digit year is required; a residence needs a place; a marriage needs the two to
+  be linked as spouses. `POST /additions/...` (and `/link`) also accept `marriage: {date, place}` for a spouse.
+- Applied to `individuals[id].residences` (flag `app: <editId>`) and to both people's `PersonalEvent` (same flag).
+  A marriage entry hides the couple's other marriage events (kept in `payload.replaced`, restored by Undo).
+- Import: confirmed when Ancestry has it; re-applied while Ancestry is unchanged; `conflict` when Ancestry's marriage
+  record became something else (Keep Ancestry's / Re-apply mine). Follows added people to their Ancestry id.
+  `gedcomImport.js` now keeps `families[id].marriages: [{date, place}]` (live data gains it at the next import;
+  until then a corrected marriage records Ancestry's year and place only).
+- UI: Edit Details has Marriages and Residences sections (Undo beside entries made here); Add Relative offers a
+  marriage date for a spouse; rows show under Ancestry updates, the CSV and the import preview.
+- A person with such entries cannot be deleted until they are undone; taking back an added person or link takes the
+  entries with it. Not covered: editing or removing a residence that came from Ancestry; the location search list
+  picks up new places only on the next page load.
 
 ### World events on the timeline (Nov 2026)
 A slim strip of historical events (wars, the Depression, pandemics, inventions, migrations) runs along the bottom
@@ -245,10 +265,15 @@ first, show one zoom level earlier and carry their age; outside it only major ev
 - Children come from `TreeData.children_of` and each child's current birth date (`childMilestones`), **not** from
   the stored `ChildBirth` life events: those are only rebuilt by a GEDCOM import (an in-app edit updates the edited
   person's events, not their parents'). Children with no birth year are counted on the bar and named on hover.
-  **Marriages** likewise take the couple from `spouses_of` (`marriageMilestones`); the family records hold no
-  marriage date, so the year comes from the stored `Marriage` events, tied to the spouse by the matching year and
-  place on the spouse's own events (name as fallback). A spouse added in the app has no date and is only counted:
-  there is no way to enter a marriage date in the app yet. Arrival icons come from the stored events.
+  **Marriages** likewise take the couple from `spouses_of` (`marriageMilestones`); the year comes from the
+  stored `Marriage` events (the family records have not always carried a date), tied to the spouse by the matching year and
+  place on the spouse's own events (name as fallback). A spouse with no dated marriage is only counted (a date can
+  be entered in Edit Details). Arrival icons come from the stored events.
+- **Residence row** under the bar (`residenceSegments` / `townOf`, drawn by `drawResidenceRow`): built from
+  `individuals[id].residences` plus birth and death places. Consecutive records from one town make one segment,
+  which runs to the next town's first record (the last one only to its own last record; blank = no record). Street
+  addresses and ward numbers are skipped, "Syr"-style short forms folded in. A town name shows only when it fits;
+  hovering lists the records. Shared years are split between towns.
 - Hover (`trackLifeHover`): shows after 250 ms on a box; stays while the mouse is on the card or strip; drops 1.2 s
   after leaving, falling back to the pinned person. The World events button hides it all. Touch screens: tap to pin.
 - To try it locally: `.claude/launch.json` (in the `GED Keepers` folder, outside the repo) starts the test backend on
@@ -521,9 +546,9 @@ is false and the attachment routes 503 (rest of the app still runs).
   `PUT /person/:username/:personId` (logged, survives reimports — see "Editing
   a person's core fields"), never a direct write to `TreeData`. Otherwise prefer
   an "evidence" entry against the existing GEDCOM id in MongoDB `NodeInfo`
-  (person) or `EdgeInfo` (relationship). There is still no supported write path
-  for families/relationships/residences (see the "Known gap" note), so a
-  hand-edit there would be silently overwritten by the next `.ged` reimport.
+  (person) or `EdgeInfo` (relationship). Relationships go through `POST /additions/...`,
+  new residences and marriage dates through `POST /lifeEvents/:username`. A hand-edit to
+  `TreeData` itself (a native family, an Ancestry residence) is silently overwritten by the next `.ged` reimport.
 - Every researched fact should carry a source citation. There's no
   `sources[]` field on individuals yet — decide: add one to `TreeData`'s
   schema, or store citations as `NodeInfo`/`EdgeInfo` evidence entries.

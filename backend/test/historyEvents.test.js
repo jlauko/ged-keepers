@@ -222,3 +222,54 @@ test("a marriage to an unnamed partner is kept; dates outside the life are repor
     assert.deepStrictEqual(found.events.map((e) => e.label), ["Married Unknown"]);
     assert.deepStrictEqual(found.outside, ["Zed (1890)"]);
 });
+
+test("the town is picked out of a recorded place", () => {
+    const cases = {
+        "40 Maple Ave., Syracuse Ward 1, Onondaga, New York, USA": "Syracuse",
+        "18 Elm Avenue, Syracuse, Onondaga, New York": "Syracuse",
+        "18 Elm Ave. . Syracuse": "",
+        "14 Elm Avenue": "",
+        "Niagara Falls, Ward 3, Niagara County, New York, USA": "Niagara Falls",
+        "Syracuse;EastSyracuse, New York, USA": "East Syracuse",
+        "Ward 4, Worcester, Massachusetts": "Worcester",
+        "Assembly District 7, Manhattan, New York": "Manhattan",
+        "1st Ward Buffalo City, Erie, New York": "Buffalo City",
+        "Sault Ste. Marie, Algoma, Ontario, Canada": "Sault Ste. Marie",
+        "St. Louis, Missouri": "St. Louis",
+        "McAllen, Texas": "McAllen",
+        "Kingston (Town/Ville), Frontenac, Ontario": "Kingston",
+        "Kingston General Hospital, Kingston, Ontario": "Kingston",
+        "Railroad Board (Issued Through), Michigan": "Michigan",
+        "Košice, Slovakia": "Košice",
+        "": "",
+    };
+    for (const [place, town] of Object.entries(cases)) assert.strictEqual(H.townOf(place), town, place);
+});
+
+test("consecutive records from one town make one segment, with short forms and street-only entries folded in", () => {
+    const life = { birth: 1870, end: 1940, status: "died", approx: false };
+    const home = (date, place) => ({ date, place });
+    const r = H.residenceSegments({
+        birthplace: "Košice, Slovakia", deathplace: "Syracuse, New York",
+        residences: [home("1915", "13 Elm St., Syracuse Ward 1, Onondaga"), home("1900", "40 Maple Ave., Syracuse Ward 1"),
+            home("1925", "Syr, New York"), home("1930", "14 Elm Street"), home(null, "Elsewhere, New York"), home("1990", "Too Late, Ohio")],
+    }, life);
+    assert.deepStrictEqual(r.segments.map((s) => s.town + " " + s.first + "-" + s.last), ["Košice 1870-1870", "Syracuse 1900-1940"]);
+    assert.strictEqual(r.segments[0].to, 1900, "a town lasts until the next one is recorded");
+    assert.strictEqual(r.segments[1].to, 1941);
+    assert.strictEqual(r.segments[1].records.length, 5);
+    assert.strictEqual(r.undated, 1);
+});
+
+test("towns recorded in the same year share it, and a return to a town is a new segment", () => {
+    const life = { birth: 1900, end: 1980, status: "died", approx: false };
+    const r = H.residenceSegments({ residences: [
+        { date: "1921", place: "Albany, New York" }, { date: "1924", place: "Troy, New York" }, { date: "1924", place: "Utica, New York" },
+        { date: "1944", place: "Rome, New York" }, { date: "1951", place: "Utica, New York" }] }, life);
+    assert.deepStrictEqual(r.segments.map((s) => s.town), ["Albany", "Troy", "Utica", "Rome", "Utica"]);
+    assert.strictEqual(r.segments[1].from, 1924);
+    assert.strictEqual(r.segments[1].to, 1924.5);
+    assert.strictEqual(r.segments[2].from, 1924.5);
+    assert.strictEqual(r.segments[4].to, 1952, "the last town ends after its last record, not at death");
+    assert.deepStrictEqual(H.residenceSegments(undefined, life), { segments: [], undated: 0 });
+});

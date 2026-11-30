@@ -927,3 +927,12 @@ body.tourRevealAdmin #addAttachment { display: inline-flex !important; }
 }
 #historyTip .historyTipYears { color: #777; margin-bottom: 3px; }
 #historyTip .historyTipAge { margin-top: 3px; font-weight: bold; color: #7a5200; }
+#historyTip div { white-space: pre-line; }      /* residence records are listed one per line */
+
+/* Marriages and residences inside the Edit Details form */
+.lifeList { margin-bottom: 8px; max-height: 150px; overflow-y: auto; }
+.lifeItem { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13px; padding: 3px 0; border-bottom: 1px solid #f0f0f0; }
+.lifeAdd { margin: -4px 0 12px; }
+.lifeHint { margin-top: -6px; }
+#detLife .detailsRow, #relMarriageGroup { flex-wrap: wrap; }
+#detLife .detailsRow .bioFormGroup, #relMarriageGroup .bioFormGroup { flex: 1 1 150px; }

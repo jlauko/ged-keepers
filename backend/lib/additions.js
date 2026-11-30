@@ -18,6 +18,7 @@ const NodeInfo = require("../models/NodeInfo");
 const EdgeInfo = require("../models/EdgeInfo");
 const T = require("./treeEdits");
 const O = require("./overlay");
+const lifeOps = require("./lifeEventOps");
 const { EditError } = require("./editError");
 
 const ADD_TYPES = ["addPerson", "addRelationship"];
@@ -111,6 +112,8 @@ async function recomputeOverlay(tree, { by } = {}) {
   if (touchedGroups) await LocationGroups.updateOne({ tree }, { $set: { tree, birth: groups.birth, death: groups.death } }, { upsert: true });
 
   await confirmSatisfied(tree, result.satisfied, by, "this relationship is already in Ancestry");
+  // residences / marriages entered for added people go back onto their rebuilt records
+  await lifeOps.resyncSynthetic(tree);
   return result;
 }
 
@@ -389,6 +392,9 @@ async function rekeyPerson(tree, synId, nativeId) {
   }
   const rows = await TreeEdit.find({ tree }).lean();
   for (const r of rows) {
+    if (r.type === "addMarriage" && r.after && r.after.spouseId === synId) {
+      await TreeEdit.updateOne({ tree, editId: r.editId }, { $set: { after: { ...r.after, spouseId: nativeId } } });
+    }
     if (r.type === "addRelationship" && r.after && [r.after.husb, r.after.wife, r.after.child, r.after.newPersonId].includes(synId)) {
       const map = { [synId]: nativeId };
       const after = O.rewriteLink(r.after, map);
@@ -431,6 +437,7 @@ async function setAdditionStatus(tree, edit, action, { by, note, nativeId } = {}
     await rekeyPerson(tree, edit.personId, nativeId);
     await markRemapped(tree, edit.editId, nativeId, by, "chosen by hand");
     await recomputeOverlay(tree, { by });
+    await lifeOps.sync(tree, [nativeId]);
   } else if (action === "revert") {
     need("pending", "entered", "conflict");
     await TreeEdit.updateOne({ tree, editId: edit.editId }, push("reverted", note || "removed from the tree"));
@@ -444,6 +451,7 @@ async function setAdditionStatus(tree, edit, action, { by, note, nativeId } = {}
       }
     }
     await recomputeOverlay(tree, { by });
+    await lifeOps.pruneOrphans(tree, by);
   } else {
     throw new EditError(400, `Cannot ${action} an added ${edit.type === "addPerson" ? "person" : "relationship"}.`);
   }

@@ -139,6 +139,96 @@
         return out;
     }
 
+    // ---- Residences: the towns someone lived in, for the row under the life bar.
+
+    // The town in a recorded place such as "40 Maple Ave., Syracuse Ward 1, Onondaga, New York, USA".
+    // Street addresses and ward or district numbers are skipped. Returns "" when no town is given.
+    function townOf(place) {
+        const street = /^\d+\s|\b(avenue|ave|street|road|rd|drive|lane|boulevard|blvd|court|terrace)\.?(\s*(north|south|east|west))?\s*\.?$|\bst\.?$/i;
+        const district = /^((assembly|election|enumeration)\s+)?(ward|district|precinct|ed)\b[\s\d-]*$|^\d+(st|nd|rd|th)\s+(ward|district)$/i;
+        const notAPlace = /\b(hospital|railroad board|social security)\b/i;   // record sources, not homes
+        const parts = String(place || "").split(",");
+        for (let i = 0; i < parts.length; i++) {
+            // "Syracuse;EastSyracuse": directory entries naming two places; keep the more specific one.
+            let p = parts[i].split(";").reduce(function (a, b) { return b.trim().length > a.length ? b.trim() : a; }, "");
+            p = p.replace(/([a-z])([A-Z])/g, function (m, a, b, at, whole) {
+                return /\b(Ma?c)$/.test(whole.slice(0, at + 1)) ? m : a + " " + b;
+            });
+            if (district.test(p.trim())) continue;                      // a ward or district on its own
+            p = p.replace(/^\d+(st|nd|rd|th)\s+ward\s+(of\s+)?/i, "")
+                .replace(/\s+((assembly|election|enumeration)\s+)?(ward|district|precinct)\s*\d+.*$/i, "")
+                .replace(/\s*\([^)]*\).*$/, "")                          // "Kingston (Town/Ville)"
+                .replace(/\s+/g, " ").replace(/^[\s.]+|[\s.]+$/g, "");
+            if (!p || street.test(p) || district.test(p) || notAPlace.test(p)) continue;
+            return p;
+        }
+        return "";
+    }
+
+    // person: { residences: [{ date, place, address }], birthdate, birthplace, deathdate, deathplace }.
+    // Returns { segments: [{ town, from, to, first, last, records: [{ year, kind, text }] }], undated }:
+    // consecutive records from the same town make one segment. from/to are positions in years: a segment runs from
+    // its first record to the next segment's first record (the last one to just after its own last record), since
+    // records are snapshots and the day of a move is not known. Several towns in one year share that year.
+    function residenceSegments(person, life) {
+        const out = { segments: [], undated: 0 };
+        if (!person || !life) return out;
+        const records = [];
+        const add = function (year, kind, text, town, order) {
+            records.push({ year: year, kind: kind, text: text, town: town, order: order });
+        };
+        if (townOf(person.birthplace)) add(life.birth, "Born", person.birthplace, townOf(person.birthplace), -1);
+        (person.residences || []).forEach(function (r, i) {
+            const text = [r.address, r.place].filter(Boolean).join(", ");
+            if (!text) return;
+            const year = yearOf(r.date);
+            if (year == null) { out.undated++; return; }
+            if (year < life.birth || year > life.end + 1) return;
+            add(year, "Residence", text, townOf(r.place) || townOf(r.address), i);
+        });
+        if (life.status === "died" && townOf(person.deathplace)) add(life.end, "Died", person.deathplace, townOf(person.deathplace), 1e9);
+        records.sort(function (a, b) { return a.year - b.year || a.order - b.order; });
+
+        const key = function (t) { return t.toLowerCase().replace(/[^a-z0-9\u00c0-\u024f]/g, ""); };
+        // the same town, or a short form of it ("Syr" for Syracuse)
+        const same = function (a, b) {
+            const x = key(a), y = key(b);
+            return x === y || (x.length <= 4 && y.indexOf(x) === 0) || (y.length <= 4 && x.indexOf(y) === 0);
+        };
+        let waiting = [];                       // street-only records before any town is known
+        records.forEach(function (r) {
+            const rec = { year: r.year, kind: r.kind, text: r.text };
+            const cur = out.segments[out.segments.length - 1];
+            if (!r.town) {                      // no town named: it belongs with the town already current
+                if (cur) { cur.records.push(rec); cur.last = r.year; } else waiting.push(rec);
+                return;
+            }
+            if (cur && same(cur.town, r.town)) {
+                cur.records.push(rec);
+                cur.last = r.year;
+                if (r.town.length > cur.town.length) cur.town = r.town;
+                return;
+            }
+            const first = waiting.length ? waiting[0].year : r.year;
+            out.segments.push({ town: r.town, first: first, last: r.year, records: waiting.concat([rec]) });
+            waiting = [];
+        });
+
+        // positions: segments that start in the same year split it between them
+        const segs = out.segments;
+        for (let i = 0; i < segs.length;) {
+            let j = i;
+            while (j < segs.length && segs[j].first === segs[i].first) j++;
+            for (let k = i; k < j; k++) segs[k].from = segs[k].first + (k - i) / (j - i);
+            i = j;
+        }
+        segs.forEach(function (s, i) {
+            const next = segs[i + 1];
+            s.to = next ? next.from : Math.min(Math.max(s.last, s.from) + 1, life.end + 1);
+        });
+        return out;
+    }
+
     // The milestones drawn on a person's life bar, in time order. ownEvents are the person's own events
     // ({ type, label, startYear }); birth and death are added from the life if the events do not carry them.
     // children (childMilestones) and marriages (marriageMilestones), when given, replace those among ownEvents.
@@ -270,5 +360,5 @@
         return placed;
     }
 
-    return { COLORS: COLORS, categoryColor: categoryColor, maxImportanceFor: maxImportanceFor, layout: layout, yearOf: yearOf, lifeFrom: lifeFrom, ageNote: ageNote, milestonesFor: milestonesFor, childMilestones: childMilestones, marriageMilestones: marriageMilestones, spread: spread };
+    return { COLORS: COLORS, categoryColor: categoryColor, maxImportanceFor: maxImportanceFor, layout: layout, yearOf: yearOf, lifeFrom: lifeFrom, ageNote: ageNote, milestonesFor: milestonesFor, childMilestones: childMilestones, marriageMilestones: marriageMilestones, townOf: townOf, residenceSegments: residenceSegments, spread: spread };
 });
