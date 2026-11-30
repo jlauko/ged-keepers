@@ -12,7 +12,7 @@ html.phone #coveragePanel, html.phone #gedImportButton, html.phone #editsButton,
 html.phone #relationshipEvidencePanel, html.phone #attachmentPreview { display: none !important; }
 
 /* ---- top bar: search and menu ---- */
-html.phone #phoneBar { position: fixed; top: 0; left: 0; right: 0; z-index: 9500; display: flex; gap: 8px; padding: 10px; padding-top: calc(10px + env(safe-area-inset-top, 0px)); pointer-events: none; }
+html.phone #phoneBar { position: fixed; top: 0; left: 0; right: 0; z-index: 9500; box-sizing: border-box; display: flex; gap: 8px; padding: 10px; padding-top: calc(10px + env(safe-area-inset-top, 0px)); pointer-events: none; }
 html.phone #phoneBar > * { pointer-events: auto; }
 html.phone #phoneBar #searchSection { flex: 1; min-width: 0; margin: 0; padding: 0; border: 0; box-shadow: none; background: none; }
 html.phone #phoneBar .panelHeader { display: block; }

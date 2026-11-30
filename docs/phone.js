@@ -63,6 +63,15 @@
         return to < 0 ? null : { from: from, to: to + 1 };
     }
 
+    // A phone can leave the page nudged or zoomed (typically after the keyboard closes), which would put the top
+    // bar out of reach. view is the browser's visualViewport; null means the bar is fine where it is.
+    function barPlace(view) {
+        if (!view) return null;
+        const x = Math.max(0, Math.round(view.offsetLeft)), y = Math.max(0, Math.round(view.offsetTop));
+        const zoomed = view.scale > 1.01;
+        return x || y || zoomed ? { x: x, y: y, width: zoomed ? Math.round(view.width) : null } : null;
+    }
+
     // ---------------------------------------------------------------- the page
     const doc = root.document;
     let active = false;
@@ -74,7 +83,8 @@
             doc.documentElement.classList.add("phone");
             const meta = doc.createElement("meta");
             meta.name = "viewport";
-            meta.content = "width=device-width, initial-scale=1, viewport-fit=cover";
+            // No viewport-fit=cover: the browser then keeps the whole page clear of the clock and the notch.
+            meta.content = "width=device-width, initial-scale=1";
             doc.head.appendChild(meta);
         }
     }
@@ -162,8 +172,30 @@
         if (hooks.unpin) hooks.unpin();
     }
 
-    // ---- the menu
+    // ---- keeping the top bar on screen
     let menu = null;
+    function followScreen() {
+        const bar = doc.getElementById("phoneBar");
+        if (!bar) return;
+        const place = barPlace(root.visualViewport);
+        bar.style.transform = place ? "translate(" + place.x + "px, " + place.y + "px)" : "";
+        bar.style.width = place && place.width ? place.width + "px" : "";
+        bar.style.right = place && place.width ? "auto" : "";
+        // the menu hangs from the right-hand edge, so when zoomed it moves with the right of what is visible
+        const menuX = place ? place.x + (place.width ? place.width - doc.documentElement.clientWidth : 0) : 0;
+        menu.style.transform = place ? "translate(" + menuX + "px, " + place.y + "px)" : "";
+    }
+    // After typing (signing in or searching), put the page back where it belongs.
+    function settle() {
+        root.setTimeout(() => {
+            const typing = doc.activeElement;
+            if (typing && typing.tagName === "INPUT" && typing.offsetParent !== null) return;
+            root.scrollTo(0, 0);
+            followScreen();
+        }, 300);
+    }
+
+    // ---- the menu
     function closeMenu() { if (menu) menu.hidden = true; }
     function refreshMenu() {
         const gens = doc.getElementById("maxGenBox");
@@ -240,12 +272,18 @@
 
         root.addEventListener("resize", () => { apply(); if (hooks.redraw) hooks.redraw(); });
         root.addEventListener("popstate", () => closeReader(false));
+        if (root.visualViewport) ["resize", "scroll"].forEach((name) => root.visualViewport.addEventListener(name, followScreen));
+        doc.addEventListener("focusout", settle);
         apply();
     }
 
     // A one-time line of help once the tree is on screen.
     function ready() {
-        if (!active || hinted) return;
+        if (!active) return;
+        const typing = doc.activeElement;           // the sign-in box may still hold the keyboard
+        if (typing && typing.tagName === "INPUT" && typing.offsetParent === null) typing.blur();
+        settle();
+        if (hinted) return;
         hinted = true;
         try { if (root.localStorage.getItem("ft_phone_hint")) return; root.localStorage.setItem("ft_phone_hint", "1"); } catch (e) { /* show it */ }
         const hint = el("div", { id: "phoneHint" }, "Tap a person to read about them");
@@ -330,7 +368,7 @@
 
     return {
         active: active,
-        isPhoneDevice: isPhoneDevice, sheetHeights: sheetHeights, snapState: snapState, tapState: tapState, openingView: openingView, inkBounds: inkBounds,
+        isPhoneDevice: isPhoneDevice, sheetHeights: sheetHeights, snapState: snapState, tapState: tapState, openingView: openingView, inkBounds: inkBounds, barPlace: barPlace,
         init: init, show: show, hide: hide, covered: covered, ready: ready, openPdf: openPdf,
         state: () => state,
     };

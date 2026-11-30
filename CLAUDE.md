@@ -303,6 +303,8 @@ pulls up a card (peek / half / full; a side card in landscape). Desktops and tab
   `?phone=0` forces the desktop layout. It then adds `html.phone` and the viewport tag. All styles are in
   `docs/phone.css`, scoped to `html.phone`. Rules (card sizes and snapping, opening view, page margins) are pure
   and tested in `test/phone.test.js`.
+- The viewport tag deliberately has no `viewport-fit=cover` (an iPhone put the search bar under the clock, out
+  of reach), and the top bar follows `visualViewport` (`barPlace`) in case the page is left nudged or zoomed.
 - The card **is** `#rightPanel`; the search section and the action buttons are moved (not copied) into the top
   bar and the card's handle row, so their listeners stay. `displayPinIndicator` raises and lowers it.
 - `index.html` checks `ON_PHONE`: `isAdmin()` is false (no editing, import, coverage or evidence panel), views

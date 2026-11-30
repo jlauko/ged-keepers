@@ -45,6 +45,14 @@ test("the first view fits the root and near family when readable, otherwise lean
     assert.deepEqual(P.openingView([{ x: 5, y: 7 }], 1000, 450), { x: 5, y: 7, scale: 0.5 });
 });
 
+test("the top bar follows a nudged or zoomed page and otherwise stays put", () => {
+    assert.equal(P.barPlace(undefined), null);
+    assert.equal(P.barPlace({ offsetLeft: 0, offsetTop: 0, scale: 1, width: 390 }), null);
+    assert.equal(P.barPlace({ offsetLeft: 0, offsetTop: -20, scale: 1, width: 390 }), null, "rubber-band overscroll");
+    assert.deepEqual(P.barPlace({ offsetLeft: 0, offsetTop: 47.4, scale: 1, width: 390 }), { x: 0, y: 47, width: null });
+    assert.deepEqual(P.barPlace({ offsetLeft: 60, offsetTop: 90, scale: 1.5, width: 260 }), { x: 60, y: 90, width: 260 });
+});
+
 test("page margins are found from what is printed", () => {
     const width = 10, height = 4;
     const pixels = new Uint8ClampedArray(width * height * 4).fill(255);
