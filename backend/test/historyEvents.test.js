@@ -161,3 +161,26 @@ test("icons are pushed back inside the edges, and merged groups do not collide",
     assert.deepStrictEqual(right, [560, 600]);
     assert.deepStrictEqual(H.spread([], 40, 0, 100), []);
 });
+
+test("children come from the family records, so edited and added children show", () => {
+    const life = { birth: 1926, end: 2002, status: "died", approx: false };
+    const people = {
+        a: { name: "A", birthdate: "23 NOV 1952" }, b: { name: "B", birthdate: "1958" }, c: { name: "C", birthdate: "(abt. 1960)" },
+        d: { name: "D", birthdate: null }, e: { name: "E", birthdate: "1920" }, f: { name: "F", birthdate: "2003" },
+    };
+    const kids = H.childMilestones(["a", "b", "c", "d", "e", "f", "gone"], people, life);
+    assert.deepStrictEqual(kids.events.map((k) => k.startYear), [1952, 1958, 1960, 2003], "a child born the year after the death counts");
+    assert.deepStrictEqual(kids.undated, ["D"]);
+    assert.deepStrictEqual(kids.outside, ["E (1920)"]);
+    const stale = [{ type: "ChildBirth", label: "Child: A", startYear: 1952 }, { type: "Marriage", label: "Married X", startYear: 1950 }];
+    const marks = H.milestonesFor(stale, life, kids.events);
+    assert.deepStrictEqual(marks.filter((m) => m.type === "ChildBirth").map((m) => m.year), [1952, 1958, 1960, 2003], "stored child events are not doubled");
+    assert.ok(marks.some((m) => m.type === "Marriage"));
+});
+
+test("two children with the same name born the same year are both shown", () => {
+    const life = { birth: 1820, end: 1890, status: "died", approx: false };
+    const people = { a: { name: "Rosa", birthdate: "1855" }, b: { name: "Rosa", birthdate: "1855" } };
+    const marks = H.milestonesFor([], life, H.childMilestones(["a", "b"], people, life).events);
+    assert.strictEqual(marks.filter((m) => m.type === "ChildBirth").length, 2);
+});

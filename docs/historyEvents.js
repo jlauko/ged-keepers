@@ -72,16 +72,40 @@
         return "age " + q + from + "\u2013" + to;
     }
 
+    // A parent's children, read from the family records themselves, so that dates corrected or children added in the
+    // app show at once (the stored life events are only rebuilt by a GEDCOM import). Returns
+    // { events: ChildBirth milestones, undated: names with no birth year, outside: names dated outside this life }.
+    // A child born the year after the parent's death still counts.
+    function childMilestones(childIds, individuals, life) {
+        const out = { events: [], undated: [], outside: [] };
+        if (!life) return out;
+        (childIds || []).forEach(function (id) {
+            const child = individuals && individuals[id];
+            if (!child) return;
+            const name = child.name || "name unknown";
+            const year = yearOf(child.birthdate);
+            if (year == null) { out.undated.push(name); return; }
+            if (year < life.birth || year > life.end + 1) { out.outside.push(name + " (" + year + ")"); return; }
+            out.events.push({ type: "ChildBirth", id: id, startYear: year, label: "Child: " + name });
+        });
+        return out;
+    }
+
     // The milestones drawn on a person's life bar, in time order. ownEvents are the person's own events
     // ({ type, label, startYear }); birth and death are added from the life if the events do not carry them.
+    // children (from childMilestones), when given, replace any child events among ownEvents.
     const MILESTONE_ORDER = { Birth: 0, Arrival: 1, Marriage: 2, ChildBirth: 3, Death: 4 };
 
-    function milestonesFor(ownEvents, life) {
+    function milestonesFor(ownEvents, life, children) {
         if (!life) return [];
         const out = [];
         const seen = {};
+        if (children) {
+            children.forEach(function (c) { out.push({ type: "ChildBirth", year: c.startYear, label: c.label }); });
+        }
         (ownEvents || []).forEach(function (e) {
             if (!e || !Number.isFinite(e.startYear)) return;
+            if (children && e.type === "ChildBirth") return;
             const type = e.type === "Immigration" ? "Arrival" : e.type;
             if (!Object.prototype.hasOwnProperty.call(MILESTONE_ORDER, type)) return;
             if (type === "Birth" || type === "Death") {
@@ -200,5 +224,5 @@
         return placed;
     }
 
-    return { COLORS: COLORS, categoryColor: categoryColor, maxImportanceFor: maxImportanceFor, layout: layout, yearOf: yearOf, lifeFrom: lifeFrom, ageNote: ageNote, milestonesFor: milestonesFor, spread: spread };
+    return { COLORS: COLORS, categoryColor: categoryColor, maxImportanceFor: maxImportanceFor, layout: layout, yearOf: yearOf, lifeFrom: lifeFrom, ageNote: ageNote, milestonesFor: milestonesFor, childMilestones: childMilestones, spread: spread };
 });

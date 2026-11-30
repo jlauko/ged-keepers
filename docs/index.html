@@ -16,7 +16,7 @@
     <script src="https://unpkg.com/intro.js/minified/intro.min.js"> </script>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"> </script>
     <script src="config.js?v=20260831"></script>
-    <script src="historyEvents.js?v=20261201"></script>
+    <script src="historyEvents.js?v=20261202"></script>
     <script src="https://cdn.jsdelivr.net/npm/exif-js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 
@@ -6078,7 +6078,21 @@ function lifetimeFocus() {
     const focus = lifeOf(lifeHoverId) || lifeOf(Pinned_NodeId);
     if (!focus) return null;
     const own = personalHistoryEvents && personalHistoryEvents[focus.id];
-    focus.marks = HistoryEvents.milestonesFor((own && own.events) || [], focus.life);
+    // Children come from the family records, so a corrected date or an added child shows without a new import.
+    const childIds = dataJSON && dataJSON.children_of ? dataJSON.children_of[focus.id] || [] : null;
+    const kids = childIds ? HistoryEvents.childMilestones(childIds, dataJSON.individuals, focus.life) : null;
+    focus.marks = HistoryEvents.milestonesFor((own && own.events) || [], focus.life, kids ? kids.events : undefined);
+    // Children who cannot be placed on the bar are counted on it, with their names on hover.
+    focus.unplaced = [];
+    focus.unplacedNote = "";
+    if (kids) {
+        const many = (n) => n + (n === 1 ? " child" : " children");
+        const parts = [];
+        if (kids.undated.length) parts.push(many(kids.undated.length) + " without a birth date");
+        if (kids.outside.length) parts.push(many(kids.outside.length) + " dated outside this lifetime");
+        focus.unplacedNote = parts.join(", ");
+        focus.unplaced = kids.undated.concat(kids.outside);
+    }
     return focus;
 }
 
@@ -6170,7 +6184,7 @@ function drawLifetimeLayer(ctx) {
             const birth = (life.approx ? "about " : "") + life.birth;
             const span = life.status === "died" ? birth + "\u2013" + (life.approxEnd ? "about " : "") + life.end
                 : "born " + birth + (life.status === "living" ? "" : ", death not recorded");
-            const text = name + " \u00b7 " + span;
+            const text = name + " \u00b7 " + span + (focus.unplacedNote ? " \u00b7 " + focus.unplacedNote : "");
             ctx.font = "bold 12px Arial";
             ctx.textBaseline = "middle";
             const tw = ctx.measureText(text).width;
@@ -6203,7 +6217,7 @@ function drawLifetimeLayer(ctx) {
             ctx.fillStyle = "rgba(30,30,30,0.95)";
             ctx.fillText(text, tx, barY + laneH / 2 + 0.5);
             historyHits.push({ x: Math.min(xl, tx), y: barY, w: Math.max(xr, tx + tw) - Math.min(xl, tx), h: laneH,
-                event: { label: name, years: span },
+                event: { label: name, years: span, description: focus.unplaced.length ? "Not on the bar: " + focus.unplaced.join(", ") : "" },
                 note: life.status === "died" ? "Lived about " + (life.end - life.birth) + " years" : "" });
 
             shown.forEach((o, i) => {
