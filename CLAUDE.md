@@ -245,7 +245,10 @@ first, show one zoom level earlier and carry their age; outside it only major ev
 - Children come from `TreeData.children_of` and each child's current birth date (`childMilestones`), **not** from
   the stored `ChildBirth` life events: those are only rebuilt by a GEDCOM import (an in-app edit updates the edited
   person's events, not their parents'). Children with no birth year are counted on the bar and named on hover.
-  Marriage and arrival icons still come from the stored events.
+  **Marriages** likewise take the couple from `spouses_of` (`marriageMilestones`); the family records hold no
+  marriage date, so the year comes from the stored `Marriage` events, tied to the spouse by the matching year and
+  place on the spouse's own events (name as fallback). A spouse added in the app has no date and is only counted:
+  there is no way to enter a marriage date in the app yet. Arrival icons come from the stored events.
 - Hover (`trackLifeHover`): shows after 250 ms on a box; stays while the mouse is on the card or strip; drops 1.2 s
   after leaving, falling back to the pinned person. The World events button hides it all. Touch screens: tap to pin.
 - To try it locally: `.claude/launch.json` (in the `GED Keepers` folder, outside the repo) starts the test backend on

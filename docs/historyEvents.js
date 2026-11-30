@@ -91,21 +91,67 @@
         return out;
     }
 
+    // A person's marriages: WHO comes from the family records (so removed links disappear and renamed or added
+    // spouses are current); WHEN comes from the stored Marriage events, because the family records hold no date.
+    // The two spouses' events for one marriage carry the same year and place, which ties them together whatever
+    // the names now say; an identical name is the fallback. Returns { events, undated, outside } like childMilestones.
+    function marriageMilestones(personId, spouseIds, individuals, eventsById, life) {
+        const out = { events: [], undated: [], outside: [] };
+        if (!life) return out;
+        const plain = function (s) {
+            return String(s || "").toLowerCase().replace(/[.,'"()]/g, " ").replace(/\b(jr|sr|ii|iii|iv)\b/g, " ").replace(/\s+/g, " ").trim();
+        };
+        const marriagesOf = function (id) {
+            const rec = eventsById && eventsById[id];
+            return ((rec && rec.events) || []).filter(function (e) { return e && e.type === "Marriage"; });
+        };
+        const mine = marriagesOf(personId);
+        const used = mine.map(function () { return false; });
+        const spouses = (spouseIds || []).filter(function (id) { return individuals && individuals[id]; });
+        const found = spouses.map(function () { return -1; });
+        const claim = function (test) {
+            spouses.forEach(function (id, s) {
+                if (found[s] >= 0) return;
+                const i = mine.findIndex(function (e, k) { return !used[k] && test(e, id); });
+                if (i >= 0) { found[s] = i; used[i] = true; }
+            });
+        };
+        const sameRecord = function (e, id) {
+            return marriagesOf(id).some(function (o) { return o.startYear === e.startYear && (o.location || "") === (e.location || ""); });
+        };
+        const sameName = function (e, id) { return plain(String(e.label || "").replace(/^Married\s+/, "")) === plain(individuals[id].name); };
+        claim(function (e, id) { return sameRecord(e, id) && sameName(e, id); });
+        claim(sameRecord);
+        claim(sameName);
+        const place = function (name, event, label) {
+            if (!event || !Number.isFinite(event.startYear)) { out.undated.push(name); return; }
+            if (event.startYear < life.birth || event.startYear > life.end + 1) { out.outside.push(name + " (" + event.startYear + ")"); return; }
+            out.events.push({ type: "Marriage", startYear: event.startYear, label: label });
+        };
+        spouses.forEach(function (id, s) {
+            const name = individuals[id].name || "name unknown";
+            place(name, found[s] >= 0 ? mine[found[s]] : null, "Married " + name);
+        });
+        // a recorded marriage whose other partner was never named
+        mine.forEach(function (e, k) {
+            if (!used[k] && /^Married\s+Unknown$/i.test(e.label || "")) place("Unknown spouse", e, e.label);
+        });
+        return out;
+    }
+
     // The milestones drawn on a person's life bar, in time order. ownEvents are the person's own events
     // ({ type, label, startYear }); birth and death are added from the life if the events do not carry them.
-    // children (from childMilestones), when given, replace any child events among ownEvents.
+    // children (childMilestones) and marriages (marriageMilestones), when given, replace those among ownEvents.
     const MILESTONE_ORDER = { Birth: 0, Arrival: 1, Marriage: 2, ChildBirth: 3, Death: 4 };
 
-    function milestonesFor(ownEvents, life, children) {
+    function milestonesFor(ownEvents, life, children, marriages) {
         if (!life) return [];
         const out = [];
         const seen = {};
-        if (children) {
-            children.forEach(function (c) { out.push({ type: "ChildBirth", year: c.startYear, label: c.label }); });
-        }
+        (children || []).concat(marriages || []).forEach(function (m) { out.push({ type: m.type, year: m.startYear, label: m.label }); });
         (ownEvents || []).forEach(function (e) {
             if (!e || !Number.isFinite(e.startYear)) return;
-            if (children && e.type === "ChildBirth") return;
+            if ((children && e.type === "ChildBirth") || (marriages && e.type === "Marriage")) return;
             const type = e.type === "Immigration" ? "Arrival" : e.type;
             if (!Object.prototype.hasOwnProperty.call(MILESTONE_ORDER, type)) return;
             if (type === "Birth" || type === "Death") {
@@ -224,5 +270,5 @@
         return placed;
     }
 
-    return { COLORS: COLORS, categoryColor: categoryColor, maxImportanceFor: maxImportanceFor, layout: layout, yearOf: yearOf, lifeFrom: lifeFrom, ageNote: ageNote, milestonesFor: milestonesFor, childMilestones: childMilestones, spread: spread };
+    return { COLORS: COLORS, categoryColor: categoryColor, maxImportanceFor: maxImportanceFor, layout: layout, yearOf: yearOf, lifeFrom: lifeFrom, ageNote: ageNote, milestonesFor: milestonesFor, childMilestones: childMilestones, marriageMilestones: marriageMilestones, spread: spread };
 });

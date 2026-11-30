@@ -184,3 +184,41 @@ test("two children with the same name born the same year are both shown", () => 
     const marks = H.milestonesFor([], life, H.childMilestones(["a", "b"], people, life).events);
     assert.strictEqual(marks.filter((m) => m.type === "ChildBirth").length, 2);
 });
+
+const wed = (name, year, place) => ({ type: "Marriage", label: "Married " + name, startYear: year, location: place || null });
+
+test("marriages take the couple from the family records and the date from the events", () => {
+    const life = { birth: 1900, end: 1970, status: "died", approx: false };
+    const people = { w1: { name: "Anna Renamed" }, w2: { name: "Bea" }, w3: { name: "Cara" } };
+    const events = {
+        me: { events: [wed("Anna Old", 1921, "Buffalo"), wed("Bea", 1935, "Erie"), wed("Gone Person", 1950, "Utica")] },
+        w1: { events: [wed("Me", 1921, "Buffalo")] },   // renamed since the import: tied by year and place
+        w2: { events: [wed("Me", 1935, "Erie")] },
+    };
+    // w3 was added in the app (no events); "Gone Person" is no longer linked
+    const found = H.marriageMilestones("me", ["w1", "w2", "w3"], people, events, life);
+    assert.deepStrictEqual(found.events.map((e) => e.startYear + " " + e.label), ["1921 Married Anna Renamed", "1935 Married Bea"]);
+    assert.deepStrictEqual(found.undated, ["Cara"], "an added spouse is listed, never given another marriage's date");
+    const marks = H.milestonesFor(events.me.events, life, [], found.events);
+    assert.deepStrictEqual(marks.filter((m) => m.type === "Marriage").map((m) => m.year), [1921, 1935]);
+});
+
+test("two marriages in the same year and place go to the right spouses, and suffixes are ignored", () => {
+    const life = { birth: 1700, end: 1780, status: "died", approx: false };
+    const people = { a: { name: "John Parke Jr." }, b: { name: "Mary Allyn" }, c: { name: "Sam Poe Sr" } };
+    const events = {
+        me: { events: [wed("Mary Allyn", 1720), wed("John Parke", 1720), wed("Sam Poe", null)] },
+        a: { events: [wed("Me", 1720)] }, b: { events: [wed("Me", 1720)] },
+    };
+    const found = H.marriageMilestones("me", ["a", "b", "c"], people, events, life);
+    assert.deepStrictEqual(found.events.map((e) => e.label), ["Married John Parke Jr.", "Married Mary Allyn"]);
+    assert.deepStrictEqual(found.undated, ["Sam Poe Sr"]);
+});
+
+test("a marriage to an unnamed partner is kept; dates outside the life are reported", () => {
+    const life = { birth: 1900, end: 1950, status: "died", approx: false };
+    const events = { me: { events: [wed("Unknown", 1925), wed("Zed", 1890)] }, z: { events: [wed("Me", 1890)] } };
+    const found = H.marriageMilestones("me", ["z"], { z: { name: "Zed" } }, events, life);
+    assert.deepStrictEqual(found.events.map((e) => e.label), ["Married Unknown"]);
+    assert.deepStrictEqual(found.outside, ["Zed (1890)"]);
+});
