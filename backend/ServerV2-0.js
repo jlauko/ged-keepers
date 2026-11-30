@@ -207,9 +207,9 @@ app.use((req, res, next) => {
 // ---------------------------------------------
 // Viewing a tree needs its view password; editing needs the admin password.
 // Either exchanges here for a signed JWT scoped to that tree.
-// NOTE: while family.json etc. remain in the public GitHub repo, this only
-// gates access *through the app* - the raw files are still fetchable from
-// GitHub. Real read-restriction needs the data moved off the public repo.
+// NOTE: the GitHub repo is public, so family data must never be committed to it
+// (see .gitignore). The data lives in MongoDB and is only served through these
+// authenticated routes.
 app.post("/auth/login", async (req, res) => {
     const { username, password } = req.body || {};
     if (TREE_NAMES.length === 0) {

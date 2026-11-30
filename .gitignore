@@ -9,3 +9,19 @@ __pycache__/
 !.env.example
 backend/uploads/
 backend/trees.json
+
+# ---- Family data. This repo is PUBLIC (for GitHub Pages): real names, dates and places must never be committed.
+# The live tree is in MongoDB; these files are local copies only.
+*.ged
+*.zip
+backend/users/*/*.json
+backend/users/*/GED/*
+!backend/users/*/GED/*.py
+!backend/users/*/GED/*.bat
+# general (non-family) files the server reads from disk
+!backend/users/*/GED/HistoricalEvents.json
+!backend/users/*/GED/offlineHistoricalEvents.json
+!backend/users/*/GED/birthLocationColors.json
+backend/geoCache.json
+*.vsdx
+*.pptm

@@ -457,11 +457,15 @@ returns them as an array with `edgeId` mapped back to `id`, matching what
   `GED/offlineHistoricalEvents.json` — timeline/event data.
 - `GED/birthLocationGroups.json`, `GED/DeathLocationGroups.json`,
   `GED/birthLocationColors.json` — location clustering/coloring.
-- These JSON files are committed to git (Render's free tier has no persistent
-  disk and pulls fresh from GitHub on deploy). The repo is **public** for
-  GitHub Pages, so **do not add fields with more personal detail than is
-  already there** (see sensitivity note). Longer-term: move to Render Secret
-  Files or a small DB.
+- **Only the general files are committed**: `HistoricalEvents.json`,
+  `offlineHistoricalEvents.json`, `birthLocationColors.json` and the pipeline
+  scripts. Everything with family data (`.ged`, `family.json`,
+  `personalHistoryEvents.json`, location groups, the old node/edge JSON,
+  `clusterInformation.json`, `geoCache.json`) was removed from git in Nov 2026
+  and is ignored: it is on the owner's machine only, and the live copy is in
+  MongoDB. Render therefore does not have these files (the `clusterInfo` route
+  returns 404 there, as it already did because of the filename-case bug;
+  `geoCache.json` is rebuilt on demand).
 
 ## Attachments — Cloudflare R2
 Photos/documents (including historical 1920s Austro-Hungarian family papers)
@@ -511,15 +515,16 @@ is false and the attachment routes 503 (rest of the app still runs).
   writing a file directly.
 
 ## ⚠️ Data sensitivity — read before committing anything
-- `backend/users/lauko/GED/family.json` and related files hold **real names,
-  birth dates, and birthplaces of actual family members**, some likely still
-  living, in a **public** repo (public on purpose, for GitHub Pages). The app
-  login is now a real boundary *through the app*, but the raw JSON is still
-  fetchable straight from GitHub — so it does **not** protect this data.
-  Before merging researched data, make sure new records don't expose living
-  people's info beyond what's already there.
-- Historical attachments (pre-1950s) are lower sensitivity per the owner;
-  treat anything post-1950 / likely-living with more caution.
+- The repo is **public** (for GitHub Pages). **Never commit family data**: no
+  `.ged`, no JSON built from one, no exports, screenshots, or documents that
+  name relatives. `.gitignore` blocks the known paths; check `git status`
+  before every commit and do not force-add past it.
+- The family data lives in MongoDB (and R2 for attachments) behind the app
+  login. Test fixtures should use invented people or long-dead ancestors only.
+- Until Nov 2026 the data files were tracked in git. They remain in the **git
+  history** unless it has been rewritten (`git log --all -- <path>` to check).
+- Still public by design: `docs/index.html` names the default root person
+  (`homeRootName` / `homeRootNodeId`).
 - `.env` files (`docs/.env`, `frontend/.env`, `backend/.env`) held a live
   OpenAI key + HuggingFace token at one point. They're gitignored, removed
   from the working tree, and **purged from all history** (Sep 2026). Keys
