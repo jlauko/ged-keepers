@@ -211,8 +211,8 @@ flagged (`conflict`) in Ancestry updates for a human to pick.
   (`requireAdmin`); undo/remap/not-them through `PUT /edits/:username/:editId`
   (`revert`, `remapTo` + `nativeId`, `notThem`). Editing an added person goes
   through the same `PUT /person/...` route (it updates the addPerson row).
-- UI: Add Relative button (Information Center); dashed outline + banner for admins; the page
-  reloads after an add (layout is built from birth years at load).
+- UI: Add Relative button (Information Center); dashed outline + banner for admins; the new box
+  appears in place (see "Changing who is in the tree, in place").
 - Do not create `@S` ids by hand: always use the route, so the log and overlay
   stay in step.
 
@@ -350,13 +350,20 @@ export goes back to pending. Refused while people/links added in the app hang of
 person. NodeInfo/EdgeInfo are kept (restore brings them back). The tree's home root
 cannot be deleted from the UI.
 
-On the page a deletion happens **in place, without a reload**: the box is greyed ("Deleting…", `#treeNotice`) while
-the request runs; requests are queued one at a time (each rewrites the whole saved tree, so overlapping ones could
-lose a change); then `docs/treeRemoval.js` (pure, `test/treeRemoval.test.js`, must match `overlay.removePerson`)
-takes them out of the loaded data (an app-added person refetches FamilyInfo, since links go with them) and
-`redrawAfterRemoval` keeps zoom, view and every remaining box where it was, pinning the nearest relative. If the
-tree was drawn from the deleted person it is laid out again around that relative, placed where the deleted one was.
-Restore and Add Relative still reload the page.
+On the page the box is greyed ("Deleting…", `#treeNotice`) while the request runs; then `docs/treeRemoval.js` (pure,
+`test/treeRemoval.test.js`, must match `overlay.removePerson`) takes them out of the loaded data (an app-added
+person refetches from the server, since links go with them) and the nearest relative is pinned.
+
+### Changing who is in the tree, in place (Dec 2026)
+Delete, Add Relative, linking, Restore, Remove this person / link and "Same person as" all redraw **without a
+reload**. In `index.html`: requests that rewrite the saved tree are queued one at a time (`queueTreeChange`; they
+rewrite it whole, so overlapping ones could lose a change); `loadTreeAgain` refetches the tree, life events and
+place groups; `redrawInPlace` keeps zoom, view and every box already shown, and fits newcomers around them with
+`docs/treeRedraw.js` (pure, `test/treeRedraw.test.js`): near whoever they connect to, never on top of another box,
+and back in their old spot when it is free. Messages say when someone is not in the part of the tree shown (for
+example a sibling of the starting person). If the starting person goes, the tree is laid out again around a relative,
+placed where they were. A saved change that cannot be drawn falls back to a reload. GEDCOM import and closing the
+checklist loader still reload.
 
 ### Loading a research checklist as pending edits (Nov 2026)
 `POST /person/:username/bulk/preview` and `POST /person/:username/bulk`

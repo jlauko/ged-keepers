@@ -19,6 +19,7 @@
     <script src="historyEvents.js?v=20261204"></script>
     <script src="coverage.js?v=20261201"></script>
     <script src="treeRemoval.js?v=20261201"></script>
+    <script src="treeRedraw.js?v=20261201"></script>
     <script src="phone.js?v=20261203"></script>   <!-- early: sizes the page on a phone -->
     <script src="https://cdn.jsdelivr.net/npm/exif-js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -1631,11 +1632,14 @@ function renderLifePlan(p) {
 
 // ---- Add Relative (phase C): a new person plus the link to an existing one ----
 let relativeAnchorId = null;
+let relativeSession = 0;        // so that a slow save cannot touch a form opened after it
 function openRelativeEditor(nodeId) {
     if (!isAdmin()) return;
     const ind = dataJSON && dataJSON.individuals && dataJSON.individuals[nodeId];
     if (!ind) { showError('Select a person first.'); return; }
     relativeAnchorId = nodeId;
+    relativeSession++;
+    document.getElementById('relSaveBtn').disabled = false;
     document.getElementById('relTitle').textContent = `Add or link a relative of ${ind.name || nodeId}`;
     for (const id of ['relName', 'relBirthDate', 'relBirthPlace', 'relDeathDate', 'relDeathPlace', 'relSource', 'relSearch', 'relMarDate', 'relMarPlace']) document.getElementById(id).value = '';
     document.getElementById('relMode').value = 'new';
@@ -1730,98 +1734,75 @@ async function saveRelative() {
     if (!name) { msg.style.color = '#c00'; msg.textContent = 'Enter the new person\'s name.'; return; }
     if (!editor) { msg.style.color = '#c00'; msg.textContent = 'Enter your name so the change log shows who added this person.'; return; }
     const relation = document.getElementById('relRelation').value;
-    const btn = document.getElementById('relSaveBtn');
-    btn.disabled = true;
-    msg.style.color = '#666';
-    msg.textContent = 'Saving...';
-    try {
-        localStorage.setItem('ft_editor', editor);
-        const response = await adminFetch(`/additions/${userName}`, {
-            method: 'POST',
-            body: JSON.stringify({
-                anchorId: relativeAnchorId,
-                relation,
-                otherParentId: relation === 'child' ? (document.getElementById('relOtherParent').value || undefined) : undefined,
-                marriage: relationMarriage(relation),
-                person: {
-                    name,
-                    sex: document.getElementById('relSex').value,
-                    birthdate: document.getElementById('relBirthDate').value.trim(),
-                    birthplace: document.getElementById('relBirthPlace').value.trim(),
-                    deathdate: document.getElementById('relDeathDate').value.trim(),
-                    deathplace: document.getElementById('relDeathPlace').value.trim(),
-                },
-                source: document.getElementById('relSource').value.trim(),
-                editor
-            })
-        });
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok) {
-            const detail = (result.details || []).map(d => `${FIELD_LABEL[d.field] || d.field}: ${d.error}`).join(' ');
-            msg.style.color = '#c00';
-            msg.textContent = `${result.error || 'Save failed.'} ${detail}`;
-            return;
-        }
-        // The layout is built at load from birth years, so reload and bring the new person into view.
-        try { sessionStorage.setItem('ft_pending_focus', result.personId); } catch (_) { /* fine: just no auto-focus */ }
-        msg.style.color = '#2e7d32';
-        const warned = (result.warnings || []).filter(w => w.field === 'marriage').map(w => w.warning).join(' ');
-        if (warned) msg.style.color = '#a60';
-        msg.textContent = `Added and logged. ${warned} Reloading the tree...`;
-        setTimeout(() => location.reload(), warned ? 4500 : 600);
-    } catch (err) {
-        msg.style.color = '#c00';
-        msg.textContent = err.message;
-    } finally {
-        btn.disabled = false;
-    }
+    localStorage.setItem('ft_editor', editor);
+    await submitRelative(`/additions/${userName}`, {
+        anchorId: relativeAnchorId,
+        relation,
+        otherParentId: relation === 'child' ? (document.getElementById('relOtherParent').value || undefined) : undefined,
+        marriage: relationMarriage(relation),
+        person: {
+            name,
+            sex: document.getElementById('relSex').value,
+            birthdate: document.getElementById('relBirthDate').value.trim(),
+            birthplace: document.getElementById('relBirthPlace').value.trim(),
+            deathdate: document.getElementById('relDeathDate').value.trim(),
+            deathplace: document.getElementById('relDeathPlace').value.trim(),
+        },
+        source: document.getElementById('relSource').value.trim(),
+        editor
+    }, { saved: 'Added and logged.', failed: 'Save failed.', verb: 'Added', who: (result) => result.personId });
 }
 async function saveLink() {
     const msg = document.getElementById('relMsg');
     const editor = document.getElementById('relEditor').value.trim();
-    if (!relChosenId) { msg.style.color = '#c00'; msg.textContent = 'Search for the person and click them in the list.'; return; }
+    const otherId = relChosenId;
+    if (!otherId) { msg.style.color = '#c00'; msg.textContent = 'Search for the person and click them in the list.'; return; }
     if (!editor) { msg.style.color = '#c00'; msg.textContent = 'Enter your name so the change log shows who made this link.'; return; }
     const relation = document.getElementById('relRelation').value;
-    const btn = document.getElementById('relSaveBtn');
-    btn.disabled = true;
-    msg.style.color = '#666';
-    msg.textContent = 'Saving...';
-    try {
-        localStorage.setItem('ft_editor', editor);
-        const response = await adminFetch(`/additions/${userName}/link`, {
-            method: 'POST',
-            body: JSON.stringify({
-                anchorId: relativeAnchorId,
-                relation,
-                otherId: relChosenId,
-                marriage: relationMarriage(relation),
-                otherParentId: relation === 'child' ? (document.getElementById('relOtherParent').value || undefined) : undefined,
-                source: document.getElementById('relSource').value.trim(),
-                editor
-            })
-        });
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok) { msg.style.color = '#c00'; msg.textContent = result.error || 'Could not link them.'; return; }
-        try { sessionStorage.setItem('ft_pending_focus', relativeAnchorId); } catch (_) { /* fine */ }
-        msg.style.color = '#2e7d32';
-        const warned = (result.warnings || []).filter(w => w.field === 'marriage').map(w => w.warning).join(' ');
-        if (warned) msg.style.color = '#a60';
-        msg.textContent = `Linked and logged. ${warned} Reloading the tree...`;
-        setTimeout(() => location.reload(), warned ? 4500 : 600);
-    } catch (err) {
-        msg.style.color = '#c00';
-        msg.textContent = err.message;
-    } finally {
-        btn.disabled = false;
-    }
+    localStorage.setItem('ft_editor', editor);
+    await submitRelative(`/additions/${userName}/link`, {
+        anchorId: relativeAnchorId,
+        relation,
+        otherId,
+        marriage: relationMarriage(relation),
+        otherParentId: relation === 'child' ? (document.getElementById('relOtherParent').value || undefined) : undefined,
+        source: document.getElementById('relSource').value.trim(),
+        editor
+    }, { saved: 'Linked and logged.', failed: 'Could not link them.', verb: 'Linked', who: () => otherId });
 }
-// After the reload that follows an addition: pin and centre the new person if they are on the canvas.
-function applyPendingFocus() {
-    let id = null;
-    try { id = sessionStorage.getItem('ft_pending_focus'); sessionStorage.removeItem('ft_pending_focus'); } catch (_) { return; }
-    if (!id) return;
-    if (nodes.get(id)) { centerOnPerson(id); showError('Added. The new person is outlined with a dashed line.'); }
-    else showError('Added. The new person is outside the generations currently shown; raise the number of generations to see them.');
+// Sends a new relative or link, then redraws around the reader, who stays where they were.
+async function submitRelative(path, body, words) {
+    const msg = document.getElementById('relMsg');
+    const btn = document.getElementById('relSaveBtn');
+    const session = relativeSession;
+    const say = (color, text) => { if (session === relativeSession) { msg.style.color = color; msg.textContent = text; } };
+    let saved = false;
+    btn.disabled = true;
+    say('#666', 'Saving...');
+    try {
+        await queueTreeChange(async () => {
+            const response = await adminFetch(path, { method: 'POST', body: JSON.stringify(body) });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                const detail = (result.details || []).map(d => `${FIELD_LABEL[d.field] || d.field}: ${d.error}`).join(' ');
+                say('#c00', `${result.error || words.failed} ${detail}`);
+                return;
+            }
+            saved = true;
+            const warned = (result.warnings || []).filter(w => w.field === 'marriage').map(w => w.warning).join(' ');
+            const color = warned ? '#a60' : '#2e7d32';
+            say(color, `${words.saved} ${warned} Updating the tree...`);
+            if (!(await showServerTree())) return;
+            const id = words.who(result);
+            showNotice(`${words.verb} ${bareName(id)}.${whereabouts(id)}`, 7000);
+            say(color, `${words.saved} ${warned}`);
+            setTimeout(() => { if (session === relativeSession) closeRelativeEditor(); }, warned ? 4500 : 600);
+        });
+    } catch (err) {
+        say('#c00', err.message);
+    } finally {
+        if (!saved && session === relativeSession) btn.disabled = false;
+    }
 }
 
 // ---- load a checklist of corrections as pending edits ----
@@ -2032,10 +2013,71 @@ function renderAuditRow(e) {
     </div>`;
 }
 
+// ---- changing who is in the tree, without reloading the page ----
+let treeQueue = Promise.resolve();       // one at a time: each change rewrites the saved tree
+let redrawInPlace = null;                // set by createTree, which holds the clusters
+
+// Runs `job` after the changes already waiting. A failure does not hold up those behind it.
+function queueTreeChange(job) {
+    const done = treeQueue.then(job);
+    treeQueue = done.catch(() => {});
+    return done;
+}
+
+// Replaces what the page holds about who is in the tree with the server's copy.
+// -> the place groups, for the clusters.
+async function loadTreeAgain() {
+    const [family, events, births, deaths] = await Promise.all(
+        ['FamilyInfo', 'PersonalHistoryEvents', 'BirthLocationGroups', 'DeathLocationGroups'].map(loadBackendData));
+    if (!family || !events) throw new Error('Could not fetch the tree.');
+    Object.assign(dataJSON, family);
+    personalHistoryEvents = events;
+    buildSearchLists();
+    return { births, deaths };
+}
+
+// Takes the server's tree and redraws in place. A saved change that cannot be drawn is shown
+// by reloading the page instead (then this resolves to false).
+async function showServerTree(change) {
+    try {
+        const groups = await loadTreeAgain();
+        redrawInPlace({ ...change, groups });
+        await loadOpenEdits();
+        if (nodes.get(Pinned_NodeId)) displayNodeInfo(Pinned_NodeId);
+        return true;
+    } catch (err) {
+        console.error('Could not redraw the tree', err);
+        location.reload();
+        return false;
+    }
+}
+
+// After Restore, Remove or "Same person as" in Ancestry updates.
+async function showReshapedTree(edit, action, nativeId) {
+    const id = edit.personId;
+    const name = (edit.personName || id).replace(/\//g, '').replace(/\s+/g, ' ').trim();
+    const change = {};
+    if (action === 'remapTo') Object.assign(change, { goneId: id, stayId: nativeId, becameId: nativeId });
+    else if (edit.type === 'addPerson') Object.assign(change, { goneId: id, stayId: TreeRemoval.neighbourToKeep(dataJSON, id, rootNodeId, homeRootNodeId) });
+    // notes and attachments move to Ancestry's id along with the person
+    if (action === 'remapTo') await loadNodeInformation();
+    if (!(await showServerTree(change))) return;
+    if (action === 'remapTo') showNotice(`${name} is now matched to Ancestry's record.`, 7000);
+    else if (edit.type === 'removePerson') showNotice(`Restored ${name}.${whereabouts(id)}`, 7000);
+    else if (edit.type === 'addPerson') showNotice(`Removed ${name}.`, 5000);
+    else showNotice('Link removed.', 5000);
+}
+
+// What to add to a message about someone when their box cannot be seen.
+function whereabouts(id) {
+    if (!nodes.get(id)) return ' They are not in the part of the tree shown now.';
+    const at = network.canvasToDOM(network.getPositions([id])[id]), view = network.canvas.frame.canvas;
+    const off = at.x < 0 || at.y < 0 || at.x > view.clientWidth || at.y > view.clientHeight;
+    return off ? ' Their box is outside the current view.' : '';
+}
+
 // ---- deleting a person ----
 const pendingRemovals = new Set();       // their boxes are greyed while the server saves
-let removalQueue = Promise.resolve();    // one at a time: each deletion rewrites the saved tree
-let redrawAfterRemoval = null;           // set by createTree, which holds the clusters
 let noticeTimer = null;
 
 // A short message about work in hand; with no time given it stays until replaced.
@@ -2066,7 +2108,7 @@ function deletePerson(nodeId) {
     pendingRemovals.add(nodeId);
     showNotice(`Deleting ${name}…`);
     network.redraw();
-    removalQueue = removalQueue.then(() => sendRemoval(nodeId, name));
+    queueTreeChange(() => sendRemoval(nodeId, name));
 }
 
 // Never rejects, so that a failure does not hold up the deletions behind it.
@@ -2097,16 +2139,16 @@ async function sendRemoval(nodeId, name) {
 // Takes the person out of what is already loaded and redraws where the reader is.
 async function applyRemoval(nodeId, kind) {
     const stayId = TreeRemoval.neighbourToKeep(dataJSON, nodeId, rootNodeId, homeRootNodeId);
+    let groups = null;
     // removing someone added in this app can undo links between other people too, so ask the server
-    const next = kind === 'addition' ? await loadBackendData('FamilyInfo') : TreeRemoval.withoutPerson(dataJSON, nodeId);
-    if (!next) throw new Error('Could not fetch the tree.');
-    Object.assign(dataJSON, next);
-    peopleList = peopleList.filter(p => p.id !== nodeId);
-    locationList = locationList.filter(l => l.personId !== nodeId);
-    if (personalHistoryEvents) delete personalHistoryEvents[nodeId];
-    Object.keys(spouses_of).forEach(id => delete spouses_of[id]);
-    SpouseTableBuilt = false;   // updateTree builds it again
-    redrawAfterRemoval(nodeId, stayId);
+    if (kind === 'addition') groups = await loadTreeAgain();
+    else {
+        Object.assign(dataJSON, TreeRemoval.withoutPerson(dataJSON, nodeId));
+        peopleList = peopleList.filter(p => p.id !== nodeId);
+        locationList = locationList.filter(l => l.personId !== nodeId);
+        if (personalHistoryEvents) delete personalHistoryEvents[nodeId];
+    }
+    redrawInPlace({ goneId: nodeId, stayId, groups });
     loadOpenEdits().then(() => { if (nodes.get(Pinned_NodeId)) displayNodeInfo(Pinned_NodeId); });
 }
 
@@ -2231,23 +2273,27 @@ async function onEditsBodyClick(ev) {
     const btn = ev.target.closest('button[data-action]');
     if (!btn) return;
     btn.disabled = true;
-    try {
+    const action = btn.dataset.action;
+    // anything that rewrites the saved tree waits its turn behind other changes to it
+    const rewrites = ['revert', 'remapTo', 'reapplyMine'].includes(action);
+    const run = async () => {
         const response = await adminFetch(`/edits/${userName}/${encodeURIComponent(btn.dataset.edit)}`, {
             method: 'PUT',
-            body: JSON.stringify({ action: btn.dataset.action, editor: localStorage.getItem('ft_editor') || '', nativeId: btn.dataset.native || undefined })
+            body: JSON.stringify({ action, editor: localStorage.getItem('ft_editor') || '', nativeId: btn.dataset.native || undefined })
         });
         const result = await response.json().catch(() => ({}));
-        if (!response.ok) { showError(result.error || 'Could not update that item.'); return; }
-        // removing or re-linking an added person changes the tree's shape: reload it
-        const added = result.edit && (result.edit.type === 'addPerson' || result.edit.type === 'addRelationship' || result.edit.type === 'removePerson');
-        if (added && (btn.dataset.action === 'revert' || btn.dataset.action === 'remapTo')) {
-            location.reload();
+        if (!response.ok) { if (rewrites) showNotice(''); showError(result.error || 'Could not update that item.'); return; }
+        // restoring, removing or re-matching a person or link changes the tree's shape
+        const reshaped = result.edit && ['addPerson', 'addRelationship', 'removePerson'].includes(result.edit.type);
+        if (reshaped && (action === 'revert' || action === 'remapTo')) {
+            await showReshapedTree(result.edit, action, btn.dataset.native);
+            await refreshEditsList();
             return;
         }
         // a re-apply or an undo changes the live value: refresh the person from the server copy
         if (result.edit && isLifeType(result.edit.type)) {
             await refreshLifeData(result.edit);
-        } else if (btn.dataset.action === 'reapplyMine' || btn.dataset.action === 'revert') {
+        } else if (action === 'reapplyMine' || action === 'revert') {
             const fam = await (await fetch(`${API_BASE_URL}/FamilyInfo/${userName}`, { headers: { ...authHeaders() } })).json();
             const id = result.edit.personId;
             if (fam.individuals && fam.individuals[id]) {
@@ -2255,10 +2301,18 @@ async function onEditsBodyClick(ev) {
                 applyEditedIndividual(id, fam.individuals[id]);
             }
         }
+        if (rewrites) showNotice('');
         await loadOpenEdits();
         await refreshEditsList();
         if (Pinned_NodeId) displayNodeInfo(Pinned_NodeId);
+    };
+    try {
+        if (rewrites) {
+            showNotice('Updating the tree…');
+            await queueTreeChange(run);
+        } else await run();
     } catch (err) {
+        if (rewrites) showNotice('');
         showError(err.message);
     } finally {
         btn.disabled = false;
@@ -2956,7 +3010,6 @@ function InitializeCluster(cluster,locationGroups,groupName) {
         hideLoading();
         document.getElementById("helpButton")
                 .style.visibility = "visible";
-        applyPendingFocus();
         if (ON_PHONE) PhoneLayout.ready();
     });   
 }
@@ -3137,6 +3190,41 @@ function updateTree() {
 //    console.log('current nodes in network 7:', nodes.get());
 } // end of updateTree function
 
+// The names and places the search boxes offer, from everyone's life events.
+function buildSearchLists() {
+    peopleList = [];
+    locationList = [];
+    for (const [id, person] of Object.entries(personalHistoryEvents || {})) {
+        const fullName = Array.isArray(person.name) ? person.name.join(" ") : person.name;
+        const birthEvent = person.events?.find(
+            event => event.type === "Birth"
+        );
+        const deathEvent = person.events?.find(
+            event => event.type === "Death"
+        );
+        peopleList.push({ id, name: fullName, birthdate: birthEvent?.startYear || null, deathdate: deathEvent?.startYear || null });
+        //
+        // for each person, cycle through all events and capture the location
+        // we will use these locations to for searching
+        //
+        for (const event of person.events || []) {
+
+            if (!event.location) continue;
+
+            const cleaned = event.location.trim().toLowerCase();
+
+            locationList.push({
+                place: cleaned,
+                personId: id,
+                personName: person.name,
+                eventType: event.type,
+                date: event.startYear || null,
+                raw: event.location
+            });
+        }
+    }
+}
+
 async function createTree(userData) {
     
     updateTree();
@@ -3182,36 +3270,7 @@ async function createTree(userData) {
     personalHistoryEvents = await loadBackendData("PersonalHistoryEvents");
     if (personalHistoryEvents != null) {
         console.log("Personal history events loaded:", personalHistoryEvents);
-        for (const [id, person] of Object.entries(personalHistoryEvents)) {
-            const fullName = Array.isArray(person.name) ? person.name.join(" ") : person.name;
-            const birthEvent = person.events?.find(
-                event => event.type === "Birth"
-            );
-            const deathEvent = person.events?.find(
-                event => event.type === "Death"
-            );
-            peopleList.push({ id, name: fullName, birthdate: birthEvent?.startYear || null, deathdate: deathEvent?.startYear || null });
-            //console.log("Loading List", fullName);
-            //
-            // for each person, cycle through all events and capture the location
-            // we will use these locations to for searching
-            //
-            for (const event of person.events) {
-
-                if (!event.location) continue;
-
-                const cleaned = event.location.trim().toLowerCase();
-
-                locationList.push({
-                    place: cleaned,
-                    personId: id,
-                    personName: person.name,
-                    eventType: event.type,
-                    date: event.startYear || null,
-                    raw: event.location
-                });
-            }
-        }
+        buildSearchLists();
     } else {
         console.log("Failed to load historical events");
     }  
@@ -3505,11 +3564,13 @@ async function createTree(userData) {
             return;
         }
     }
+    let vacated = {};   // where boxes were before they left the canvas (this starting person's layout only)
     function MakeRoot(nodeId, name) {
         if (nodeId == null) {
             showError("No person selected, select a person by clicking or tapping on them.  Then click the \"Make Root\" button");
             return;
         } 
+        vacated = {};
         rootNodeId = nodeId;
         rootName = name;
         rootBox.value = name;
@@ -3521,11 +3582,20 @@ async function createTree(userData) {
         closeBioEditor();
         centerTree(network, nodes, network_container);
     }
-    // After a deletion: same zoom, same place, and nobody who is still shown moves.
-    redrawAfterRemoval = (goneId, stayId) => {
+    // After people or links change: same zoom, same view, and nobody who is still shown moves.
+    // goneId: someone who has left the tree; stayId: whom to stay with instead of them;
+    // becameId: the id they go by now; groups: fresh birth and death place groups.
+    redrawInPlace = ({ goneId, stayId, becameId, groups } = {}) => {
+        if (groups) {
+            birthLocationGroups = groups.births || birthLocationGroups;
+            DeathLocationGroups = groups.deaths || DeathLocationGroups;
+        }
+        Object.keys(spouses_of).forEach(id => delete spouses_of[id]);
+        SpouseTableBuilt = false;   // updateTree builds it again
         const before = network.getPositions();
         const view = network.getViewPosition(), scale = network.getScale();
-        const rootGone = rootNodeId === goneId;
+        if (becameId && before[goneId] && !before[becameId]) before[becameId] = before[goneId];
+        const rootGone = !dataJSON.individuals[rootNodeId];
         if (rootGone) {
             rootNodeId = dataJSON.individuals[stayId] ? stayId : homeRootNodeId;
             rootName = dataJSON.individuals[rootNodeId].name;
@@ -3535,33 +3605,42 @@ async function createTree(userData) {
         const after = network.getPositions();
         const shift = { x: 0, y: 0 };
         if (rootGone) {
-            // the tree is laid out afresh around the new starting person: put them where the deleted one was
+            // the tree is laid out afresh around the new starting person: put them where the old one was
+            vacated = {};
             if (before[goneId] && after[rootNodeId]) {
                 shift.x = after[rootNodeId].x - before[goneId].x;
                 shift.y = after[rootNodeId].y - before[goneId].y;
             }
         } else {
-            nodes.update(Object.keys(after).filter(id => before[id]).map(id => ({ id, x: before[id].x, y: before[id].y })));
+            const kept = {};
+            Object.keys(after).forEach(id => { if (before[id]) kept[id] = before[id]; });
+            // lines between people, plus couples (parents are joined only through their children)
+            const links = edges.get().map(e => [e.from, e.to]);
+            Object.keys(after).forEach(id => (spouses_of[id] || []).forEach(other => { if (after[other]) links.push([id, other]); }));
+            const fresh = TreeRedraw.placeNewBoxes(kept, after, links, { width: boxWidth, height: boxHeight + Gapy / 2 }, vacated);
+            nodes.update(Object.entries({ ...kept, ...fresh }).map(([id, at]) => ({ id, x: at.x, y: at.y })));
+            // remember where those who have left were, in case they come back
+            Object.keys(before).forEach(id => { if (!after[id]) vacated[id] = before[id]; });
             RecordPositions();
         }
         Birth_Cluster.init(birthLocationGroups, nodes, "BirthGroup", userId, network, boxWidth);
+        Death_Cluster.init(DeathLocationGroups, nodes, "DeathGroup", userId, network, boxWidth);
         network.moveTo({ position: { x: view.x + shift.x, y: view.y + shift.y }, scale: scale, animation: false });
         if (rootGone && !before[goneId]) centerTree(network, nodes, network_container);
 
         clearLifeHover();
         Hover_NodeActive = null;
-        if (Pinned_NodeId === goneId) {
-            if (stayId && nodes.get(stayId)) {
-                Pinned_NodeId = stayId;
-                HideAttachments();
-                displayNodeInfo(stayId);
-                displayPinIndicator(true);
-                network.selectNodes([stayId]);
-            } else {
-                releasePin();
-            }
-        } else if (nodes.get(Pinned_NodeId)) {
-            network.selectNodes([Pinned_NodeId]);
+        const pinned = Pinned_NodeId;
+        if (pinned && goneId === pinned && stayId && nodes.get(stayId)) {
+            Pinned_NodeId = stayId;
+            HideAttachments();
+            displayNodeInfo(stayId);
+            displayPinIndicator(true);
+            network.selectNodes([stayId]);
+        } else if (pinned && nodes.get(pinned)) {
+            network.selectNodes([pinned]);
+        } else if (pinned && (pinned === goneId || before[pinned])) {
+            releasePin();   // they are no longer on the canvas
         }
     };
 //---------------------------------------------------Ctrl - Y ----------------------
