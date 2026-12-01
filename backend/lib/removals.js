@@ -80,9 +80,9 @@ async function removePerson(tree, personId, { editor, note, source } = {}) {
   const doc = await TreeData.findOne({ tree }).lean();
   const ind = doc && doc.individuals && doc.individuals[personId];
   if (!ind) throw new EditError(404, `No person ${personId} in tree "${tree}".`);
-  if (await TreeEdit.findOne({ tree, type: "removePerson", personId, status: { $in: T.OPEN_STATUSES } }).lean()) {
-    throw new EditError(409, `${ind.name || personId} is already marked as deleted.`);
-  }
+  // An open deletion for someone who is still in the tree did not stick (two changes saved at once
+  // could do that), so delete them again and retire the old record.
+  const stale = await TreeEdit.find({ tree, type: "removePerson", personId, status: { $in: T.OPEN_STATUSES } }).lean();
 
   // People added in this app and linked to this person would be left hanging.
   const links = (await TreeEdit.find({ tree, type: "addRelationship", status: { $in: T.OPEN_STATUSES } }).lean()).filter((l) => {
@@ -101,7 +101,9 @@ async function removePerson(tree, personId, { editor, note, source } = {}) {
 
   const data = dataFrom(doc);
   const snap = O.removePerson(data, personId);
-  const pe = await PersonalEvent.findOne({ tree, personId }).lean();
+  // (a deletion that did not stick may still have taken their life events: keep the copy it made)
+  const pe = (await PersonalEvent.findOne({ tree, personId }).lean())
+    || stale.map((r) => r.payload && r.payload.snapshot && r.payload.snapshot.personalEvent).find(Boolean);
   const name = ind.name || personId;
   const row = {
     tree, editId: newEditId(), type: "removePerson", personId, personName: name, field: "person",
@@ -122,6 +124,9 @@ async function removePerson(tree, personId, { editor, note, source } = {}) {
     await restoreLive(tree, personId, row.payload.snapshot).catch(() => {});
     throw new EditError(500, "Could not delete the person, so nothing was changed: " + err.message);
   }
+  for (const r of stale) {
+    await TreeEdit.updateOne({ tree, editId: r.editId }, { $set: { status: "superseded" }, $push: { statusHistory: stamp("superseded", editor, "they were still shown; deleted again") } });
+  }
   const { _id, __v, ...clean } = (await TreeEdit.findOne({ tree, editId: row.editId }).lean()) || row;
   return { removed: "person", edit: clean };
 }
@@ -131,7 +136,15 @@ async function restoreLive(tree, personId, snapshot) {
   const doc = await TreeData.findOne({ tree }).lean();
   if (!doc) throw new EditError(404, `No tree "${tree}".`);
   const data = dataFrom(doc);
-  if (!O.restorePerson(data, personId, snapshot)) return false;
+  if (!O.restorePerson(data, personId, snapshot)) {
+    // already shown (a deletion that did not stick): only their life events may be missing
+    const shown = data.individuals[personId];
+    const kept = snapshot && snapshot.personalEvent;
+    if (shown && kept && !(await PersonalEvent.findOne({ tree, personId }).lean())) {
+      await PersonalEvent.updateOne({ tree, personId }, { $set: { tree, personId, name: kept.name, events: kept.events } }, { upsert: true });
+    }
+    return false;
+  }
   await saveData(tree, data);
   const ind = data.individuals[personId];
   const pe = snapshot.personalEvent || T.syncPersonalEvent({ name: ind.name || "", events: [] }, ind, O.PERSON_FIELDS);

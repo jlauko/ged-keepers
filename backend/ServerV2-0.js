@@ -325,6 +325,7 @@ const personEdits = require("./lib/personEdits");
 const { validateMarriage, describeEntry, describeMarriage } = require("./lib/lifeEvents");
 const bulkEdits = require("./lib/bulkEdits");
 const auditLog = require("./lib/auditLog");
+const { oneAtATime } = require("./lib/treeLock");   // routes that rewrite the saved tree take turns
 // ---------------------------------------------------------
 // ---------------- EVIDENCE INFORMATION ROUTES ----------------
 // ---------------------------------------------------------    
@@ -671,7 +672,7 @@ app.post("/importGedcom/:username/preview", requireAdmin, gedUploadField, async 
     }
 });
 
-app.post("/importGedcom/:username/confirm", requireAdmin, async (req, res) => {
+app.post("/importGedcom/:username/confirm", requireAdmin, oneAtATime(async (req, res) => {
     const tree = req.params.username.toLowerCase();
     const { data } = req.body;
     if (!data) return res.status(400).json({ error: "Missing data" });
@@ -702,7 +703,7 @@ app.post("/importGedcom/:username/confirm", requireAdmin, async (req, res) => {
         console.error("GEDCOM import confirm failed:", err);
         res.status(500).json({ error: "Error saving the imported tree." });
     }
-});
+}));
 
 
 // -------------------------------------------------
@@ -717,7 +718,7 @@ function sendEditError(res, err, what) {
     res.status(500).json({ error: what });
 }
 
-app.put("/person/:username/:personId", requireAdmin, async (req, res) => {
+app.put("/person/:username/:personId", requireAdmin, oneAtATime(async (req, res) => {
     const tree = req.params.username.toLowerCase();
     const { changes, note, source, editor } = req.body || {};
     try {
@@ -728,7 +729,7 @@ app.put("/person/:username/:personId", requireAdmin, async (req, res) => {
     } catch (err) {
         sendEditError(res, err, "Error saving the edit");
     }
-});
+}));
 
 // A marriage date given while adding or linking a spouse is checked before
 // anything is written, then saved as its own entry (see POST /lifeEvents).
@@ -749,7 +750,7 @@ async function addMarriageWithLink(tree, relation, anchorId, spouseId, marriage,
 
 // A residence or a marriage, with its date: { type: "residence"|"marriage",
 // personId, spouseId (marriage), date, place, address (residence), ... }.
-app.post("/lifeEvents/:username", requireAdmin, async (req, res) => {
+app.post("/lifeEvents/:username", requireAdmin, oneAtATime(async (req, res) => {
     const tree = req.params.username.toLowerCase();
     const { type, personId, spouseId, date, place, address, note, source, editor } = req.body || {};
     try {
@@ -763,10 +764,10 @@ app.post("/lifeEvents/:username", requireAdmin, async (req, res) => {
     } catch (err) {
         sendEditError(res, err, "Error saving the entry");
     }
-});
+}));
 
 // Add a child / father / mother / spouse (a new person plus the link to an existing one).
-app.post("/additions/:username", requireAdmin, async (req, res) => {
+app.post("/additions/:username", requireAdmin, oneAtATime(async (req, res) => {
     const tree = req.params.username.toLowerCase();
     const { anchorId, relation, person, otherParentId, marriage, note, source, editor } = req.body || {};
     try {
@@ -778,7 +779,7 @@ app.post("/additions/:username", requireAdmin, async (req, res) => {
     } catch (err) {
         sendEditError(res, err, "Error adding the person");
     }
-});
+}));
 
 // Load many field corrections at once (e.g. a research Tree-Fix checklist) as ordinary
 // pending edits: preview what each would do, then apply the chosen ones. See lib/bulkEdits.js.
@@ -790,7 +791,7 @@ app.post("/person/:username/bulk/preview", requireAdmin, async (req, res) => {
         sendEditError(res, err, "Error previewing the checklist edits");
     }
 });
-app.post("/person/:username/bulk", requireAdmin, async (req, res) => {
+app.post("/person/:username/bulk", requireAdmin, oneAtATime(async (req, res) => {
     const tree = req.params.username.toLowerCase();
     const { items, editor } = req.body || {};
     try {
@@ -798,11 +799,11 @@ app.post("/person/:username/bulk", requireAdmin, async (req, res) => {
     } catch (err) {
         sendEditError(res, err, "Error loading the checklist edits");
     }
-});
+}));
 
 // Delete a person: one added in this app is removed outright; one from Ancestry
 // is hidden and logged as "delete in Ancestry" (can be restored until confirmed).
-app.delete("/person/:username/:personId", requireAdmin, async (req, res) => {
+app.delete("/person/:username/:personId", requireAdmin, oneAtATime(async (req, res) => {
     const tree = req.params.username.toLowerCase();
     const { note, source, editor } = req.body || {};
     try {
@@ -813,10 +814,10 @@ app.delete("/person/:username/:personId", requireAdmin, async (req, res) => {
     } catch (err) {
         sendEditError(res, err, "Error deleting the person");
     }
-});
+}));
 
 // Link two people who are already in the tree ("otherId is the <relation> of anchorId").
-app.post("/additions/:username/link", requireAdmin, async (req, res) => {
+app.post("/additions/:username/link", requireAdmin, oneAtATime(async (req, res) => {
     const tree = req.params.username.toLowerCase();
     const { anchorId, relation, otherId, otherParentId, marriage, note, source, editor } = req.body || {};
     try {
@@ -828,7 +829,7 @@ app.post("/additions/:username/link", requireAdmin, async (req, res) => {
     } catch (err) {
         sendEditError(res, err, "Error linking the people");
     }
-});
+}));
 
 app.get("/edits/:username", requireAdmin, async (req, res) => {
     const tree = req.params.username.toLowerCase();
@@ -906,7 +907,7 @@ app.get("/edits/:username/export.csv", requireAdmin, async (req, res) => {
     }
 });
 
-app.put("/edits/:username/:editId", requireAdmin, async (req, res) => {
+app.put("/edits/:username/:editId", requireAdmin, oneAtATime(async (req, res) => {
     const tree = req.params.username.toLowerCase();
     const { action, note, editor, nativeId } = req.body || {};
     try {
@@ -915,7 +916,7 @@ app.put("/edits/:username/:editId", requireAdmin, async (req, res) => {
     } catch (err) {
         sendEditError(res, err, "Error updating the edit");
     }
-});
+}));
 
 // -------------------------------------------------
 // ---------- Get Family Tree Settings -------------

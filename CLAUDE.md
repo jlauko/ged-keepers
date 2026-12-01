@@ -348,7 +348,12 @@ additions overlay) and is not counted as "new"; when Ancestry's export no longer
 the person the row becomes `confirmed`, and a person marked entered but still in the
 export goes back to pending. Refused while people/links added in the app hang off the
 person. NodeInfo/EdgeInfo are kept (restore brings them back). The tree's home root
-cannot be deleted from the UI.
+cannot be deleted from the UI. Deleting someone who is still shown although a deletion is
+already open (it was overwritten) deletes them again and marks the old row `superseded`.
+
+**Routes that rewrite the saved tree take turns** (`lib/treeLock.js`, `oneAtATime`, per tree,
+in memory: one server). Each reads the whole `TreeData` and writes it back, so overlapping
+requests (two devices, quick clicks) can undo each other. Wrap any new such route.
 
 On the page the box is greyed ("Deleting…", `#treeNotice`) while the request runs; then `docs/treeRemoval.js` (pure,
 `test/treeRemoval.test.js`, must match `overlay.removePerson`) takes them out of the loaded data (an app-added

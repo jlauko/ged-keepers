@@ -361,6 +361,28 @@ const T = "edits-test-tree";
     assert.equal((await TreeEdit.findOne({ tree: T3, editId: d8.edit.editId }).lean()).status, "reverted");
     console.log("ok: delete hides a person and their family place; restore puts them back");
 
+    // 8b2. a deletion that did not stick (another change saved an older copy of the tree over it)
+    const older = await TreeData.findOne({ tree: T3 }).lean();
+    const lost = await pe.removePerson(T3, "@I3@", { editor: "Joe" });
+    await TreeData.updateOne({ tree: T3 }, { $set: { individuals: older.individuals, families: older.families, parentsOf: older.parentsOf, childrenOf: older.childrenOf, spousesOf: older.spousesOf } });
+    await PersonalEvent.deleteMany({ tree: T3, personId: "@I3@" });
+    assert.ok((await TreeData.findOne({ tree: T3 }).lean()).individuals["@I3@"], "shown again, with the deletion still open");
+    d8 = await pe.removePerson(T3, "@I3@", { editor: "Joe" });
+    td = await TreeData.findOne({ tree: T3 }).lean();
+    assert.equal(td.individuals["@I3@"], undefined, "deleting again works");
+    assert.equal((await TreeEdit.findOne({ tree: T3, editId: lost.edit.editId }).lean()).status, "superseded");
+    assert.equal((await TreeEdit.find({ tree: T3, type: "removePerson", status: "pending" }).lean()).length, 1, "one deletion left to do");
+    await pe.setEditStatus(T3, d8.edit.editId, "revert", { by: "Joe" });
+    assert.equal((await PersonalEvent.findOne({ tree: T3, personId: "@I3@" }).lean()).events[0].startYear, 1925, "life events survive it");
+
+    // 8b3. changes sent together take turns, so neither undoes the other
+    const { withTreeLock } = require("../lib/treeLock");
+    const pair = await Promise.all(["@I3@", "@I4@"].map((id) => withTreeLock(T3, () => pe.removePerson(T3, id, { editor: "Joe" }))));
+    td = await TreeData.findOne({ tree: T3 }).lean();
+    assert.deepEqual(Object.keys(td.individuals).sort(), ["@I1@", "@I2@"]);
+    for (const r of pair) await pe.setEditStatus(T3, r.edit.editId, "revert", { by: "Joe" });
+    console.log("ok: a deletion that did not stick can be redone; changes take turns");
+
     // 8c. someone with people added in the app cannot be deleted until those go; an added person is just removed
     const kid = await pe.addRelative(T3, { anchorId: "@I1@", relation: "child", otherParentId: "@I2@", person: { name: "New Kid" }, editor: "Joe" });
     await assert.rejects(pe.removePerson(T3, "@I1@", {}), /Remove those first/);
