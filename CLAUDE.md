@@ -395,6 +395,17 @@ large preview; `RenderNodeAttachments` fills `#shortBioSlot` and leaves the othe
 attachments in the Attachments panel. The panel is 5:2 against Attachments (it was 1:2). Layout: name and one-line summary, compact Born/Died lines, the Short Bio under a blue heading, then the biography and key facts in small type. The buttons are one row of five equal-size icon-over-label buttons; *Delete Individual* is the last, in red.
 Clusters have no slot, so their attachments all stay in the list.
 
+### Import progress (Dec 2026)
+Both import steps show a bar with the step, percent and elapsed time (`importRequest` in `index.html`, rules in
+`docs/importProgress.js`). Bytes sent and received are measured by the page (XMLHttpRequest); the server's steps come
+from `GET /importGedcom/:username/progress/:id` (`lib/progress.js`, in memory) for a request carrying `?progress=<id>`.
+`saveTreeData` writes life events in batches of 500 to report counts. While saving, the window cannot be closed and
+leaving the page asks first. An older server just leaves the bar showing that work is going on.
+
+`buildPersonalEvents` (in `gedcomImport.js`) looks people and families up in maps. Searching the whole file for each
+person made reading an 8,000-person tree take about 15 seconds instead of under one; keep it that way. While the
+server is reading, it cannot answer progress requests.
+
 ### Cluster write-ups: location groups, and coordinating them with reimports (Sep 2026)
 
 The frontend's map-style clusters (`docs/clusters.js`) are drawn from

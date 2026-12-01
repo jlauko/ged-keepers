@@ -326,6 +326,7 @@ const { validateMarriage, describeEntry, describeMarriage } = require("./lib/lif
 const bulkEdits = require("./lib/bulkEdits");
 const auditLog = require("./lib/auditLog");
 const { oneAtATime } = require("./lib/treeLock");   // routes that rewrite the saved tree take turns
+const progress = require("./lib/progress");         // how far a GEDCOM import has got
 // ---------------------------------------------------------
 // ---------------- EVIDENCE INFORMATION ROUTES ----------------
 // ---------------------------------------------------------    
@@ -640,6 +641,9 @@ app.post("/importGedcom/:username/preview", requireAdmin, gedUploadField, async 
         });
     }
 
+    const report = progress.reporter(tree, req.query.progress);
+    await report("Reading the file", 0);
+
     let parsed;
     try {
         parsed = importGedcom(gedText);
@@ -649,8 +653,10 @@ app.post("/importGedcom/:username/preview", requireAdmin, gedUploadField, async 
     }
 
     try {
+        await report("Comparing with the current tree", 55);
         const summary = await diffTreeData(tree, parsed);
         summary.locationGroups = await diffLocationGroups(tree, parsed);
+        await report("Checking the changes made in this app", 80);
         summary.edits = personEdits.summarize(await personEdits.planImport(tree, parsed));
         summary.additions = personEdits.summarizeAdditions(await personEdits.planAdditions(tree, parsed));
         summary.removals = personEdits.summarizeRemovals(await personEdits.planRemovals(tree, parsed));
@@ -672,12 +678,20 @@ app.post("/importGedcom/:username/preview", requireAdmin, gedUploadField, async 
     }
 });
 
+// How far the preview or save carrying ?progress=<id> has got (null when nothing is known of it).
+app.get("/importGedcom/:username/progress/:id", requireAdmin, (req, res) => {
+    res.set("Cache-Control", "no-store");
+    res.json({ job: progress.read(req.params.username.toLowerCase(), req.params.id) });
+});
+
 app.post("/importGedcom/:username/confirm", requireAdmin, oneAtATime(async (req, res) => {
     const tree = req.params.username.toLowerCase();
     const { data } = req.body;
     if (!data) return res.status(400).json({ error: "Missing data" });
 
+    const report = progress.reporter(tree, req.query.progress);
     try {
+        await report("Applying the changes made in this app", 0);
         // Hand edits made in the app are re-applied over the fresh import (or
         // retired, or flagged) before it replaces TreeData - see design/tree-editing.md.
         const plan = await personEdits.planImport(tree, data);
@@ -692,7 +706,8 @@ app.post("/importGedcom/:username/confirm", requireAdmin, oneAtATime(async (req,
         // Residences and marriages entered here go on last: they may belong to added people.
         const lifePlan = await personEdits.planLifeImport(tree, data, addPlan);
         personEdits.applyLifePlan(lifePlan, data);
-        const summary = await saveTreeData(tree, data);
+        const summary = await saveTreeData(tree, data, report);
+        await report("Updating Ancestry updates", 94);
         summary.edits = await personEdits.commitPlan(tree, plan);
         summary.removals = await personEdits.commitRemovals(tree, removePlan);
         summary.additions = await personEdits.commitAdditions(tree, addPlan);

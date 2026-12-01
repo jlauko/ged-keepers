@@ -293,6 +293,21 @@ function buildPersonalEvents(records, nameNoSuffixById) {
   const families = records.filter((r) => r.tag === "FAM");
   const result = {};
 
+  // Looked up once: searching every family and person again for each person made a large file take
+  // many times longer to read.
+  const byId = new Map();
+  for (const ind of individuals) if (!byId.has(xrefId(ind))) byId.set(xrefId(ind), ind);
+  const familiesOf = new Map();   // person id -> the families where they are husband or wife, in file order
+  for (const fam of families) {
+    const husb = child(fam, "HUSB")?.value || null;
+    const wife = child(fam, "WIFE")?.value || null;
+    for (const id of new Set([husb, wife])) {
+      if (!id) continue;
+      if (!familiesOf.has(id)) familiesOf.set(id, []);
+      familiesOf.get(id).push(fam);
+    }
+  }
+
   for (const ind of individuals) {
     const personId = xrefId(ind);
     // This whole file's name convention is the no-suffix (given, surname)
@@ -352,7 +367,7 @@ function buildPersonalEvents(records, nameNoSuffixById) {
       level = (level % 5) + 1;
     }
 
-    for (const fam of families) {
+    for (const fam of familiesOf.get(personId) || []) {
       const husb = child(fam, "HUSB")?.value || null;
       const wife = child(fam, "WIFE")?.value || null;
       const childIds = allChildren(fam, "CHIL").map((c) => c.value).filter(Boolean);
@@ -363,8 +378,6 @@ function buildPersonalEvents(records, nameNoSuffixById) {
       // first, since which one wins changes whether a parseable year exists.
       const marrRecords = allChildren(fam, "MARR");
       const marr = marrRecords.length ? marrRecords[marrRecords.length - 1] : null;
-      if (husb !== personId && wife !== personId) continue;
-
       if (marr) {
         const date = subTagValue(marr, "DATE");
         const place = subTagValue(marr, "PLAC");
@@ -376,7 +389,7 @@ function buildPersonalEvents(records, nameNoSuffixById) {
       }
 
       for (const childId of childIds) {
-        const childInd = individuals.find((i) => xrefId(i) === childId);
+        const childInd = byId.get(childId);
         if (!childInd) continue;
         // Same per-field merge as Death above - python-gedcom's
         // get_birth_data() (used here for a *child's* birth, unlike the

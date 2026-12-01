@@ -20,12 +20,13 @@
     <script src="coverage.js?v=20261201"></script>
     <script src="treeRemoval.js?v=20261201"></script>
     <script src="treeRedraw.js?v=20261202"></script>
+    <script src="importProgress.js?v=20261201"></script>
     <script src="phone.js?v=20261203"></script>   <!-- early: sizes the page on a phone -->
     <script src="https://cdn.jsdelivr.net/npm/exif-js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 
     <!-- Bump ?v= whenever styles.css / evidence.css change, so browsers refetch. -->
-    <link rel="stylesheet" href="styles.css?v=20261208">
+    <link rel="stylesheet" href="styles.css?v=20261209">
     <link rel="stylesheet" href="evidence.css?v=20260831">
     <link rel="stylesheet" href="phone.css?v=20261203">
 
@@ -1062,11 +1063,72 @@ function closeBioEditor() {
 // the app since this has to work without local Python/git access).
 //-----------------------------------------------------------------------------
 let gedImportPreviewData = null; // the parsed tree from /preview, resent as-is to /confirm
+let gedImportRequest = null;     // the preview being waited for, so that closing can stop it
+let gedImportSaving = false;
+window.addEventListener('beforeunload', (e) => { if (gedImportSaving) { e.preventDefault(); e.returnValue = ''; } });
+
+// Posts one part of the import with a progress bar in `box`. The bytes sent and received are measured
+// here; what the server is doing meanwhile is asked for once a second (an older server says nothing, and
+// the bar then just shows that work is going on).
+// -> { done: Promise<{ status, ok, result }>, abort() }
+function importRequest(kind, path, body, headers, box, note) {
+    const tracker = ImportProgress.tracker(kind);
+    const id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : `p-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    box.innerHTML = `<div class="gedProgress">
+        <div class="gedProgressText"><span class="gedProgressStep" aria-live="polite"></span><span class="gedProgressTime"></span></div>
+        <div class="gedProgressTrack" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Import progress"><div class="gedProgressBar"></div></div>
+        <div class="gedProgressNote">${escHtml(note)}</div></div>`;
+    const part = (name) => box.querySelector('.gedProgress' + name);
+    const started = Date.now();
+    const draw = (view) => {
+        if (!part('Bar')) return;
+        part('Step').textContent = view.text;
+        part('Time').textContent = `${view.percent}% \u00b7 ${ImportProgress.clock(Date.now() - started)}`;
+        part('Bar').style.width = view.percent + '%';
+        part('Bar').classList.toggle('busy', view.busy);
+        part('Track').setAttribute('aria-valuenow', view.percent);
+    };
+    draw(tracker.view());
+
+    const xhr = new XMLHttpRequest();
+    let asking = false, over = false;
+    const timer = setInterval(async () => {
+        draw(tracker.view());   // keeps the clock moving
+        if (asking || over) return;
+        asking = true;
+        try {
+            const r = await fetch(`${API_BASE_URL}/importGedcom/${userName}/progress/${id}`, { headers: { ...authHeaders() }, cache: 'no-store' });
+            if (r.ok) { const { job } = await r.json(); if (!over) draw(tracker.server(job)); }
+        } catch (_) { /* progress is a courtesy: the request itself reports any trouble */ }
+        asking = false;
+    }, 1000);
+    const stop = () => { over = true; clearInterval(timer); };
+
+    const done = new Promise((resolve, reject) => {
+        xhr.open('POST', `${API_BASE_URL}${path}?progress=${id}`);
+        Object.entries({ ...headers, ...authHeaders() }).forEach(([k, v]) => xhr.setRequestHeader(k, v));
+        xhr.upload.onprogress = (e) => draw(tracker.sending(e.loaded, e.lengthComputable ? e.total : 0));
+        xhr.upload.onload = () => draw(tracker.sent());
+        xhr.onprogress = (e) => { over = true; draw(tracker.receiving(e.loaded, e.lengthComputable ? e.total : 0)); };
+        xhr.onload = () => {
+            stop();
+            let result = {};
+            try { result = JSON.parse(xhr.responseText); } catch (_) { /* an error page: the status says enough */ }
+            resolve({ status: xhr.status, ok: xhr.status >= 200 && xhr.status < 300, result });
+        };
+        xhr.onerror = () => { stop(); reject(new Error('The connection to the server failed.')); };
+        xhr.onabort = () => { stop(); reject(Object.assign(new Error('Stopped.'), { name: 'AbortError' })); };
+        xhr.send(body);
+    });
+    return { done, abort: () => xhr.abort() };
+}
 
 function openGedImportModal() {
     document.getElementById('gedImportModal').classList.add('active');
 }
 function closeGedImportModal() {
+    if (gedImportSaving) return;   // keep the progress in sight until the save has answered
+    if (gedImportRequest) { gedImportRequest.abort(); gedImportRequest = null; }
     document.getElementById('gedImportModal').classList.remove('active');
     gedImportPreviewData = null;
     const confirmBtn = document.getElementById('gedImportConfirmBtn');
@@ -1132,27 +1194,27 @@ async function handleGedFileSelected(file) {
     const confirmBtn = document.getElementById('gedImportConfirmBtn');
     confirmBtn.style.display = 'none';
     gedImportPreviewData = null;
-    body.innerHTML = `<p>Uploading and parsing "${file.name}"… this can take a minute for a large tree.</p>`;
     openGedImportModal();
+    if (gedImportRequest) gedImportRequest.abort();
+    let request = null;
 
     try {
         const formData = new FormData();
         formData.append('gedFile', file);
-        const response = await fetch(`${API_BASE_URL}/importGedcom/${userName}/preview`, {
-            method: 'POST',
-            headers: { ...authHeaders() },
-            body: formData
-        });
+        request = gedImportRequest = importRequest('preview', `/importGedcom/${userName}/preview`, formData, {}, body,
+            `Checking "${file.name}". Nothing is saved yet.`);
+        const response = await request.done;
         if (response.status === 401 || response.status === 403) {
             handleAuthExpired();
             closeGedImportModal();
             return;
         }
-        const result = await response.json().catch(() => ({}));
+        const result = response.result;
         if (!response.ok) {
-            body.innerHTML = `<p style="color:#c00;">${result.error || 'Import failed.'}</p>`;
+            body.innerHTML = `<p style="color:#c00;">${escHtml(result.error || 'Import failed.')}</p>`;
             return;
         }
+        gedImportRequest = null;
 
         gedImportPreviewData = result.data;
         const s = result.summary;
@@ -1178,7 +1240,8 @@ async function handleGedFileSelected(file) {
         `;
         confirmBtn.style.display = 'block';
     } catch (err) {
-        body.innerHTML = `<p style="color:#c00;">Error uploading file: ${err.message}</p>`;
+        if (err.name === 'AbortError') return;   // closed, or another file chosen
+        body.innerHTML = `<p style="color:#c00;">Error uploading file: ${escHtml(err.message)}</p>`;
     }
 }
 
@@ -1186,32 +1249,30 @@ async function confirmGedImport() {
     if (!gedImportPreviewData) return;
     const body = document.getElementById('gedImportBody');
     const confirmBtn = document.getElementById('gedImportConfirmBtn');
-    confirmBtn.disabled = true;
-    body.innerHTML = `<p>Saving…</p>`;
+    const closeBtn = document.getElementById('gedImportCancelBtn');
+    const saving = (on) => { gedImportSaving = on; confirmBtn.disabled = on; closeBtn.disabled = on; };
+    saving(true);
     try {
-        const response = await fetch(`${API_BASE_URL}/importGedcom/${userName}/confirm`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', ...authHeaders() },
-            body: JSON.stringify({ data: gedImportPreviewData })
-        });
+        const response = await importRequest('save', `/importGedcom/${userName}/confirm`, JSON.stringify({ data: gedImportPreviewData }),
+            { 'Content-Type': 'application/json' }, body, 'Saving the import. Keep this page open until it finishes.').done;
+        saving(false);
         if (response.status === 401 || response.status === 403) {
             handleAuthExpired();
             return;
         }
-        const result = await response.json().catch(() => ({}));
         if (!response.ok) {
-            body.innerHTML = `<p style="color:#c00;">${result.error || 'Save failed.'}</p>`;
-            confirmBtn.disabled = false;
+            body.innerHTML = `<p style="color:#c00;">${escHtml(response.result.error || 'Save failed.')}</p>`;
             return;
         }
+        confirmBtn.disabled = true;
         body.innerHTML = `<p>Import saved. Reloading the tree…</p>`;
         // A full reload re-runs the exact same load path every other page
         // open already uses (restoreSession + enterApp), rather than trying
         // to patch the live vis.js network in place.
         setTimeout(() => location.reload(), 800);
     } catch (err) {
-        body.innerHTML = `<p style="color:#c00;">Error saving: ${err.message}</p>`;
-        confirmBtn.disabled = false;
+        saving(false);
+        body.innerHTML = `<p style="color:#c00;">Error saving: ${escHtml(err.message)} The import may or may not have been saved: reload the page to check.</p>`;
     }
 }
 

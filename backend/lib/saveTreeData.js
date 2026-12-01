@@ -9,10 +9,14 @@ const TreeData = require("../models/TreeData");
 const PersonalEvent = require("../models/PersonalEvent");
 const LocationGroups = require("../models/LocationGroups");
 
-async function saveTreeData(tree, parsed) {
+const BATCH = 500;   // life events written at a time, so progress can be reported between batches
+
+// report(label, percent, { done, total }) is told how far the save has got (see lib/progress.js).
+async function saveTreeData(tree, parsed, report = async () => {}, models = { TreeData, PersonalEvent, LocationGroups }) {
   const summary = { tree };
 
-  await TreeData.updateOne(
+  await report("Saving people and families", 10);
+  await models.TreeData.updateOne(
     { tree },
     {
       $set: {
@@ -39,12 +43,20 @@ async function saveTreeData(tree, parsed) {
         upsert: true,
       },
     }));
-    const result = await PersonalEvent.bulkWrite(ops);
-    summary.personalEvents = { total: personIds.length, upserted: result.upsertedCount, matched: result.matchedCount };
+    const counts = { total: personIds.length, upserted: 0, matched: 0 };
+    for (let done = 0; done < ops.length; done += BATCH) {
+      await report("Saving life events", 25 + Math.round((60 * done) / ops.length), { done, total: ops.length });
+      const result = await models.PersonalEvent.bulkWrite(ops.slice(done, done + BATCH));
+      counts.upserted += result.upsertedCount;
+      counts.matched += result.matchedCount;
+    }
+    await report("Saving life events", 85, { done: ops.length, total: ops.length });
+    summary.personalEvents = counts;
   }
-  await PersonalEvent.deleteMany({ tree, personId: { $nin: personIds } });
+  await models.PersonalEvent.deleteMany({ tree, personId: { $nin: personIds } });
 
-  await LocationGroups.updateOne(
+  await report("Saving place groups", 88);
+  await models.LocationGroups.updateOne(
     { tree },
     { $set: { tree, birth: parsed.birthLocationGroups || {}, death: parsed.deathLocationGroups || {} } },
     { upsert: true }
