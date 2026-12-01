@@ -13,29 +13,6 @@
   display: none; /* hidden by default */
 }
 
-#helpButton {
-    visibility: hidden; /* hidden by default, shown when needed */
-    position: fixed;
-    top: 15px;
-    left: 15px;
-
-    width: 50px;
-    height: 50px; 
-    border-radius: 50%; /* makes it circular */
-
-    background: radial-gradient(circle, yellow, orange);
-
-    z-index: 9999;
-
-    padding: 10px 16px;
-
-    font-size: 16px;
-    font-weight: bold;
-
-    cursor: pointer;
-
-}
-
 /* Each attachment row */
 .attachment-row {
   display: flex;
@@ -665,63 +642,22 @@ body { font-family: Arial, sans-serif; margin: 0; padding: 0; overflow: hidden; 
     text-align: center;
 }
 
-/* ---------------- Corner log in / log out ---------------- */
-#authButton {
-    position: fixed;
-    top: 18px;
-    left: 78px;              /* clear of the round help button at left:15 */
-    z-index: 9999;
-    padding: 5px 12px;
-    font-size: 12px;
-    font-weight: bold;
-    color: #333;
-    background: #fff;
-    border: 1px solid #bbb;
-    border-radius: 5px;
-    cursor: pointer;
-    box-shadow: 0 1px 4px rgba(0,0,0,.15);
-}
-
-#authButton:hover { background: #f0f6ff; border-color: #5d9cec; }
-
-/* Admin-only, sits directly below the auth button in the same corner column. */
-#gedImportButton {
-    position: fixed;
-    top: 52px;
-    left: 78px;
-    z-index: 9999;
-    padding: 5px 12px;
-    font-size: 12px;
-    font-weight: bold;
-    color: #333;
-    background: #fff;
-    border: 1px solid #bbb;
-    border-radius: 5px;
-    cursor: pointer;
-    box-shadow: 0 1px 4px rgba(0,0,0,.15);
-}
-#gedImportButton:hover { background: #f0f6ff; border-color: #5d9cec; }
-
-
+/* ---------------- Toolbar (upper left of the tree) ---------------- */
+#toolbar { position: fixed; top: 12px; left: 12px; z-index: 9999; display: flex; align-items: center; gap: 2px; padding: 4px; background: #fff; border: 1px solid #c4c4c4; border-radius: 10px; box-shadow: 0 1px 5px rgba(0,0,0,.15); }
+.toolBtn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; font-size: 12px; font-weight: bold; white-space: nowrap; color: #333; background: transparent; border: 1px solid transparent; border-radius: 7px; cursor: pointer; }
+.toolBtn:hover { background: #f0f6ff; border-color: #5d9cec; }
+.toolBtn.on, .toolBtn[aria-expanded="true"] { color: #1d4f91; background: #e8f1fd; border-color: #5d9cec; }
+.toolBtn i { font-size: 14px; }
+.toolBtn .toolCaret { font-size: 10px; }
+.toolIcon { justify-content: center; width: 32px; padding: 0; }
+.toolIcon i { font-size: 17px; }
+.toolSep { width: 1px; height: 20px; margin: 0 4px; background: #d5d5d5; }
+#helpButton { visibility: hidden; }          /* shown once the tree is drawn */
+#editorTools { position: relative; display: flex; align-items: center; gap: 2px; }
+#editorTools[hidden], #editorMenu[hidden] { display: none; }
+#editorMenu { position: absolute; top: calc(100% + 8px); left: 9px; display: flex; flex-direction: column; gap: 2px; min-width: 180px; padding: 4px; background: #fff; border: 1px solid #c4c4c4; border-radius: 10px; box-shadow: 0 6px 18px rgba(0,0,0,.18); }
 
 /* ---------------- Edit Details / Ancestry updates (admin) ---------------- */
-#editsButton {
-    position: fixed;
-    top: 86px;
-    left: 78px;
-    z-index: 9999;
-    padding: 5px 12px;
-    font-size: 12px;
-    font-weight: bold;
-    color: #333;
-    background: #fff;
-    border: 1px solid #bbb;
-    border-radius: 5px;
-    cursor: pointer;
-    box-shadow: 0 1px 4px rgba(0,0,0,.15);
-}
-#editsButton:hover { background: #f0f6ff; border-color: #5d9cec; }
-
 .detailsRow { display: flex; gap: 12px; }
 .detailsRow .bioFormGroup { flex: 1; min-width: 0; }
 .bioFormGroup select { width: 100%; padding: 8px; border: 1px solid #ddd; border-radius: 4px; box-sizing: border-box; }
@@ -865,6 +801,16 @@ body { font-family: Arial, sans-serif; margin: 0; padding: 0; overflow: hidden; 
 }
 .infoActions #deletePerson:hover { background: #a93226; border-color: #8e2b20; color: #fff; }
 
+/* Set as Home / Copy Link: a slim second row, for editors and viewers */
+.viewActions { display: flex; gap: 4px; padding: 0 0 2px; }
+.viewActions:not(:has(.biobutton:not([style*="display: none"]))) { display: none; }
+.viewActions .biobutton { flex: 1; height: 28px; font-size: 11.5px; font-weight: 400; gap: 6px; }
+.viewActions .biobutton:disabled { cursor: default; color: #1d4f91; background: #e8f1fd; border-color: #b7d0ee; box-shadow: none; transform: none; }
+.homeNote { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-size: 12.5px; color: #555; }
+.homeNote[hidden] { display: none; }
+.homeNote span { flex: 1; min-width: 0; }
+.homeNote .biobutton { padding: 0 8px; }
+
 /* Link-an-existing-person search */
 .relSearchResults { max-height: 190px; overflow-y: auto; }
 .relPick { padding: 5px 8px; cursor: pointer; border-bottom: 1px solid #eee; font-size: 13px; }
@@ -880,6 +826,7 @@ body.tourReveal #infoActions { display: grid !important; }
 body.tourReveal #infoActions #makeRoot { display: flex !important; }
 body.tourRevealAdmin #infoActions .biobutton { display: flex !important; }
 body.tourRevealAdmin #addAttachment { display: inline-flex !important; }
+body.tourReveal #viewActions, body.tourReveal #viewActions .biobutton { display: flex !important; }
 
 /* Information Center text: smaller, so the Short Bio preview is what stands out */
 .contextDisplay { font-size: 13px; line-height: 1.4; }
@@ -893,23 +840,6 @@ body.tourRevealAdmin #addAttachment { display: inline-flex !important; }
 .contextDisplay .infoFactsList { font-size: 12px; margin: 3px 0 0; padding-left: 18px; }
 
 /* ---------------- World events strip on the timeline ---------------- */
-#historyEventsBtn {
-    position: fixed;
-    top: 18px;
-    left: 152px;             /* beside the log in / log out button */
-    z-index: 9999;
-    padding: 5px 12px;
-    font-size: 12px;
-    font-weight: bold;
-    color: #333;
-    background: #fff;
-    border: 1px solid #bbb;
-    border-radius: 5px;
-    cursor: pointer;
-    box-shadow: 0 1px 4px rgba(0,0,0,.15);
-}
-#historyEventsBtn:hover { background: #f0f6ff; border-color: #5d9cec; }
-#historyEventsBtn.on { background: #e8f1fd; border-color: #5d9cec; color: #1d4f91; }
 #historyTip {
     position: fixed;
     display: none;
@@ -930,29 +860,12 @@ body.tourRevealAdmin #addAttachment { display: inline-flex !important; }
 #historyTip div { white-space: pre-line; }      /* residence records are listed one per line */
 
 /* ---------------- Research coverage ---------------- */
-#coverageBtn {
-    position: fixed;
-    top: 18px;
-    left: 262px;             /* beside the World events button */
-    z-index: 9999;
-    padding: 5px 12px;
-    font-size: 12px;
-    font-weight: bold;
-    color: #333;
-    background: #fff;
-    border: 1px solid #bbb;
-    border-radius: 5px;
-    cursor: pointer;
-    box-shadow: 0 1px 4px rgba(0,0,0,.15);
-}
-#coverageBtn:hover { background: #f0f6ff; border-color: #5d9cec; }
-#coverageBtn.on { background: #e8f1fd; border-color: #5d9cec; color: #1d4f91; }
 #coveragePanel {
     position: fixed;
-    top: 124px;              /* below the corner buttons */
-    left: 15px;
+    top: 62px;               /* below the toolbar */
+    left: 12px;
     width: 330px;
-    max-height: calc(100vh - 270px);   /* leaves the timeline and its labels clear */
+    max-height: calc(100vh - 210px);   /* leaves the timeline and its labels clear */
     min-height: 160px;
     display: none;
     flex-direction: column;
@@ -1005,7 +918,7 @@ body.tourRevealAdmin #addAttachment { display: inline-flex !important; }
 #detLife .detailsRow .bioFormGroup, #relMarriageGroup .bioFormGroup { flex: 1 1 150px; }
 
 /* A short message about work in hand (deleting a person) */
-#treeNotice { position: fixed; left: 50%; top: 16px; transform: translateX(-50%); z-index: 9000; max-width: 80vw; padding: 9px 18px; font: 14px Arial, sans-serif; color: #fff; background: rgba(30,30,30,.9); border-radius: 20px; box-shadow: 0 4px 14px rgba(0,0,0,.25); pointer-events: none; display: none; }
+#treeNotice { position: fixed; left: 50%; top: 64px; transform: translateX(-50%); z-index: 9000; max-width: 80vw; padding: 9px 18px; font: 14px Arial, sans-serif; color: #fff; background: rgba(30,30,30,.9); border-radius: 20px; box-shadow: 0 4px 14px rgba(0,0,0,.25); pointer-events: none; display: none; }
 #treeNotice.show { display: block; }
 
 /* GEDCOM import progress */

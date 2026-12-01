@@ -200,6 +200,10 @@
     function refreshMenu() {
         const gens = doc.getElementById("maxGenBox");
         const events = doc.getElementById("historyEventsBtn");
+        const own = doc.getElementById("homeNote");       // shown by the page when the reader has chosen a home
+        const reset = menu.querySelector("#phoneHomeReset");
+        reset.hidden = own.hidden;
+        reset.querySelector("span").textContent = doc.getElementById("homeNoteName").textContent;
         menu.querySelector("#phoneGens").textContent = gens.value;
         menu.querySelector("#phoneEvents").setAttribute("aria-pressed", String(events.classList.contains("on")));
         menu.querySelector("#phoneEvents span").textContent = events.classList.contains("on") ? "On" : "Off";
@@ -208,6 +212,7 @@
         const hit = ev.target.closest("button");
         if (!hit) return;
         if (hit.id === "phoneHome") { closeMenu(); hide(); if (hooks.unpin) hooks.unpin(); doc.getElementById("homeRoot").click(); }
+        else if (hit.id === "phoneHomeReset") { closeMenu(); doc.getElementById("resetHome").click(); }
         else if (hit.id === "phoneEvents") { doc.getElementById("historyEventsBtn").click(); refreshMenu(); }
         else if (hit.id === "phoneLogout") doc.getElementById("authButton").click();
         else if (hit.dataset.gens) {
@@ -229,6 +234,7 @@
         const grab = el("div", { id: "sheetGrab" }, '<span class="sheetBar"></span><button type="button" id="sheetClose" aria-label="Close">&#10005;</button>');
         sheet.insertBefore(grab, sheet.firstChild);
         grab.insertBefore(doc.getElementById("infoActions"), grab.firstChild);     // beside the handle, so the name comes first
+        grab.appendChild(doc.getElementById("viewActions"));                       // and at its other end
         doc.getElementById("makeRoot").innerHTML = '<i class="fa-solid fa-tree"></i> Tree from here';
         ["searchBox", "searchBoxLocation"].forEach((id) => {
             const box = doc.getElementById(id);
@@ -260,10 +266,12 @@
 
         menu = el("div", { id: "phoneMenu" },
             '<button type="button" id="phoneHome"><i class="fa-solid fa-house"></i> Back to the start</button>' +
+            '<button type="button" id="phoneHomeReset" hidden>Reset home (now <span></span>)</button>' +
             '<div class="phoneRow"><span>Generations</span><button type="button" data-gens="-1" aria-label="Fewer generations">&minus;</button><b id="phoneGens"></b><button type="button" data-gens="1" aria-label="More generations">+</button></div>' +
             '<button type="button" id="phoneEvents">World events: <span></span></button>' +
             '<button type="button" id="phoneLogout"><i class="fa-solid fa-right-from-bracket"></i> Log out</button>' +
-            "<p>Tap a person to read about them. Pull the card up for more, or push it down to see their life on the timeline. Pinch to zoom and drag to move.</p>");
+            "<p>Tap a person to read about them. Pull the card up for more, or push it down to see their life on the timeline. Pinch to zoom and drag to move.</p>" +
+            "<p>On a person\u2019s card, the house button makes them your starting person and the link button copies a link to them.</p>");
         menu.hidden = true;
         doc.body.appendChild(menu);
         menu.addEventListener("click", onMenuClick);

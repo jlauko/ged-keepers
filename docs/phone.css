@@ -7,8 +7,7 @@ html.phone, html.phone body { height: 100%; overscroll-behavior: none; }
 html.phone #mainContainer { height: 100vh; height: 100dvh; }
 html.phone #mynetwork { width: 100%; border: 0; }
 
-html.phone #helpButton, html.phone #authButton, html.phone #historyEventsBtn, html.phone #coverageBtn,
-html.phone #coveragePanel, html.phone #gedImportButton, html.phone #editsButton, html.phone #mapPanel,
+html.phone #toolbar, html.phone #coveragePanel, html.phone #mapPanel,
 html.phone #relationshipEvidencePanel, html.phone #attachmentPreview { display: none !important; }
 
 /* ---- top bar: search and menu ---- */
@@ -56,6 +55,12 @@ html.phone .contextDisplay .infoBio, html.phone .contextDisplay .infoFactsList {
 html.phone #infoSection .panelHeader { display: none; }
 html.phone .infoActions { position: absolute; left: 10px; top: 7px; display: block; padding: 0; }
 html.phone .infoActions #makeRoot { width: auto; height: 32px; flex-direction: row; gap: 6px; padding: 0 11px; font-size: 12.5px; border-radius: 16px; }
+/* Set as Home and Copy Link: round icon buttons at the other end of the handle row */
+html.phone .viewActions { position: absolute; right: 52px; top: 7px; gap: 6px; padding: 0; }
+html.phone .viewActions .biobutton { flex: 0 0 34px; width: 34px; min-width: 0; height: 32px; padding: 0; font-size: 14px; border-radius: 16px; }
+html.phone .viewActions span { display: none; }
+html.phone #phoneMenu > button[hidden] { display: none; }
+html.phone #treeNotice { top: 72px; z-index: 9650; box-sizing: border-box; width: max-content; max-width: 86vw; text-align: center; }
 html.phone #shortBioRead { display: flex; justify-content: center; align-items: center; gap: 8px; width: 100%; min-height: 46px; margin: 2px 0 8px; font-size: 16px; font-weight: 700; color: #fff; background: #1f5f9e; border: 0; border-radius: 10px; }
 html.phone #shortBioSlot .shortBioHeading { display: none; }      /* the button says it */
 html.phone #shortBioSlot .attachment-thumb { max-height: 230px !important; }
@@ -70,6 +75,7 @@ html.phone #attachmentsList .attachment-name { font-size: 14px !important; }
     html.phone #rightPanel[data-state="closed"] { transform: translateX(110%); }
     html.phone .sheetBar { display: none; }
     html.phone[data-sheet]:not([data-sheet="closed"]) #phoneBar { right: min(380px, 50vw); }
+    html.phone[data-sheet]:not([data-sheet="closed"]) #treeNotice { left: calc(50% - min(190px, 25vw)); max-width: calc(100vw - min(380px, 50vw) - 20px); }
 }
 
 /* ---- one-time hint, login box, document reader ---- */

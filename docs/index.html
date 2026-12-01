@@ -21,14 +21,15 @@
     <script src="treeRemoval.js?v=20261201"></script>
     <script src="treeRedraw.js?v=20261202"></script>
     <script src="importProgress.js?v=20261201"></script>
-    <script src="phone.js?v=20261203"></script>   <!-- early: sizes the page on a phone -->
+    <script src="startPerson.js?v=20261210"></script>
+    <script src="phone.js?v=20261210"></script>   <!-- early: sizes the page on a phone -->
     <script src="https://cdn.jsdelivr.net/npm/exif-js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 
     <!-- Bump ?v= whenever styles.css / evidence.css change, so browsers refetch. -->
-    <link rel="stylesheet" href="styles.css?v=20261209">
+    <link rel="stylesheet" href="styles.css?v=20261211">
     <link rel="stylesheet" href="evidence.css?v=20260831">
-    <link rel="stylesheet" href="phone.css?v=20261203">
+    <link rel="stylesheet" href="phone.css?v=20261211">
 
     <!-- FontAwesome CDN -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
@@ -53,24 +54,40 @@
     </div>
 </div>
 
-<!-- Corner control: log in to edit / log out. Sits over the canvas, clear of the panel. -->
-<button id="authButton">Log in</button>
+<!-- Toolbar over the upper left of the tree: what to show, the editor's tools (in a menu), help and log out. -->
+<div id="toolbar" role="toolbar" aria-label="Tree tools">
+    <!-- World events strip on the timeline (wars, the Depression, inventions...). On by default; remembered per browser. -->
+    <button type="button" id="historyEventsBtn" class="toolBtn on" aria-pressed="true" title="Show or hide world events (wars, the Depression, inventions...) along the timeline">
+        <i class="fa-solid fa-earth-americas"></i> <span>World events</span></button>
+    <!-- Research coverage: colours each box by what has been written about the person, and lists the gaps by generation. -->
+    <button type="button" id="coverageBtn" class="toolBtn" aria-pressed="false" title="Research coverage: show which ancestors have a Short Bio, which have other material and which have nothing yet">
+        <i class="fa-solid fa-list-check"></i> <span>Coverage</span></button>
+    <!-- Admin-only (hidden for viewers via renderAuthUI) -->
+    <div id="editorTools" hidden>
+        <span class="toolSep"></span>
+        <button type="button" id="editorButton" class="toolBtn" aria-haspopup="true" aria-expanded="false" aria-controls="editorMenu" title="Editing tools">
+            <i class="fa-solid fa-pen-to-square"></i> <span>Editor</span> <i class="fa-solid fa-chevron-down toolCaret"></i></button>
+        <div id="editorMenu" aria-label="Editing tools" hidden>
+            <!-- the log of hand edits, i.e. the to-do list for correcting Ancestry -->
+            <button type="button" id="editsButton" class="toolBtn" title="Corrections made in this app that still need to be entered in Ancestry">
+                <i class="fa-solid fa-rotate"></i> <span>Ancestry updates</span></button>
+            <!-- import a new .ged export -->
+            <button type="button" id="gedImportButton" class="toolBtn" title="Upload a new GEDCOM export and preview what would change">
+                <i class="fa-solid fa-file-import"></i> <span>Import GEDCOM</span></button>
+        </div>
+    </div>
+    <span class="toolSep"></span>
+    <button type="button" id="helpButton" class="toolBtn toolIcon" title="Help: a short tour of the screen" aria-label="Help">
+        <i class="fa-solid fa-circle-question"></i></button>
+    <button type="button" id="authButton" class="toolBtn toolIcon" title="Log in" aria-label="Log in">
+        <i class="fa-solid fa-right-to-bracket"></i></button>
+</div>
+<input type="file" id="gedImportFileInput" accept=".ged" style="display:none;">
 
-<!-- World events strip on the timeline (wars, the Depression, inventions...). On by default; remembered per browser. -->
-<button id="historyEventsBtn" class="on" aria-pressed="true" title="Show or hide world events (wars, the Depression, inventions...) along the timeline">World events</button>
-
-<!-- Research coverage: colours each box by what has been written about the person, and lists the gaps by generation. -->
-<button id="coverageBtn" aria-pressed="false" title="Show which ancestors have a Short Bio, which have other material and which have nothing yet">Research coverage</button>
 <div id="coveragePanel">
     <div class="covHead"><b>Research coverage</b><button type="button" id="coverageClose" title="Close" aria-label="Close research coverage">&#10005;</button></div>
     <div id="coverageBody"></div>
 </div>
-
-<!-- Admin-only: import a new .ged export. Hidden for viewers via renderAuthUI(). -->
-<button id="gedImportButton" style="display:none;" title="Upload a new GEDCOM export and preview what would change">Import GEDCOM</button>
-<input type="file" id="gedImportFileInput" accept=".ged" style="display:none;">
-<!-- Admin-only: the log of hand edits, i.e. the to-do list for correcting Ancestry. -->
-<button id="editsButton" style="display:none;" title="Corrections made in this app that still need to be entered in Ancestry">Ancestry updates</button>
 
 <div id="nodeOptionsMenu" class="nodeOptionsMenu" 
     style="display:none;">
@@ -430,9 +447,6 @@
 <!-- Main display -->
 <div id="mainContainer">
     <!-- Help Button -->
-    <button id="helpButton">
-        <i class="fas fa-question" color="red"></i>
-    </button>
     <div id="mynetwork"> </div>
 
     <!-- Right-side panel for  search, and info, attachments display -->
@@ -469,6 +483,10 @@
                             <label for="maxGenBox">Generations: </label>
                             <input id="maxGenBox" type="number" min="1" max="30" placeholder="Max generations...">
                         </div>
+                        <div id="homeNote" class="homeNote" hidden>
+                            <span>Home: <b id="homeNoteName"></b> (your choice)</span>
+                            <button type="button" id="resetHome" class="biobutton" title="Go back to the tree's usual starting person">Reset</button>
+                        </div>
                         <div id="configsuggestions"></div>
                     </div>
                 </div>
@@ -497,6 +515,13 @@
                         <i class="fa-solid fa-user-plus"></i> Add Relative</button>
                     <button id="deletePerson" class="biobutton biobuttonDanger" style="display: none" title="Delete this person (a person from Ancestry is hidden here and logged so you can delete them in Ancestry too)">
                         <i class="fa-solid fa-trash-can"></i> Delete Individual</button>
+                </div>
+                <!-- Where to start: for everyone, viewers included (startPerson.js) -->
+                <div class="viewActions" id="viewActions">
+                    <button type="button" id="setHome" class="biobutton" style="display: none">
+                        <i class="fa-solid fa-house-user"></i> <span>Set as Home</span></button>
+                    <button type="button" id="copyLink" class="biobutton" style="display: none" title="Copy a link that opens the tree on this person (whoever opens it still needs the tree's password)" aria-label="Copy a link to this person">
+                        <i class="fa-solid fa-link"></i> <span>Copy Link</span></button>
                 </div>
             </div>
 
@@ -590,13 +615,21 @@ const plotPositionMap = new Map();
 let BirthGroups = {};  // each node is assigned a state/country based on their birth location, BirthGroup: groupName
 let DeathGroups = {};  // each node is assigned a state/country based on their death location
 
-let homeRootName = "Joseph Thomas Lauko";
+let homeRootName = "Joseph Thomas Lauko";        // the tree's usual starting person
 let homeRootNodeId = "@I310053455769@";
 let homeMaxGenerations = 3;
 let maxGenerations = homeMaxGenerations; 
 
 let rootName = homeRootName;
 let rootNodeId = homeRootNodeId;
+
+// A reader can choose their own starting person, and a link can open the tree on anyone (rules in startPerson.js).
+let myHomeId = null;         // this reader's choice, remembered by the browser; null = the usual one
+let startLink = null;        // a link to a person that has not been followed yet
+let openingStart = null;     // what the first drawing of the tree has to show
+let shownTree = null;        // the tree that has been opened
+let openLink = null;         // follows a link once the tree is on screen (set in createTree)
+const HOME_STORAGE_PREFIX = "ft_home_";
 
 // Global variables for timeline
 
@@ -803,18 +836,23 @@ function handleAuthExpired() {
 function renderAuthUI() {
     const btn = document.getElementById("authButton");
     if (!btn) return;
-    btn.textContent = authToken ? "Log out" : "Log in";
-    btn.title = isAdmin()
-        ? `Editing ${userName} - click to log out`
-        : `Viewing ${userName} - click to log out / switch tree`;
+    const what = authToken ? "Log out" : "Log in";
+    btn.setAttribute("aria-label", what);
+    btn.title = !authToken ? what
+        : isAdmin() ? `Log out (editing ${userName})` : `Log out or switch tree (viewing ${userName})`;
+    btn.querySelector("i").className = authToken ? "fa-solid fa-right-from-bracket" : "fa-solid fa-right-to-bracket";
 
-    const gedBtn = document.getElementById("gedImportButton");
-    if (gedBtn) gedBtn.style.display = isAdmin() ? "inline-block" : "none";
-    const editsBtn = document.getElementById("editsButton");
-    if (editsBtn) editsBtn.style.display = isAdmin() ? "inline-block" : "none";
+    document.getElementById("editorTools").hidden = !isAdmin();
+    setEditorMenu(false);
 }
 
-// Corner button: log out and return to the splash.
+// The editor's tools drop down from one button on the toolbar.
+function setEditorMenu(open) {
+    document.getElementById("editorMenu").hidden = !open;
+    document.getElementById("editorButton").setAttribute("aria-expanded", String(open));
+}
+
+// Toolbar button: log out and return to the splash.
 function onAuthButton() {
     logout();
     location.reload();
@@ -946,6 +984,8 @@ async function loadNodeInformation(userData) {
         nodeInfoState = "failed";
     }
     refreshCoverage();
+    // someone may have been picked out (by a link) before their documents arrived
+    if (Pinned_NodeId && nodes.get(Pinned_NodeId)) { HideAttachments(); displayNodeInfo(Pinned_NodeId); }
     // cycle through the information
     // any node or cluster with attachments, cache the primary attachment preview
     let needsupdate = false;
@@ -2104,7 +2144,7 @@ async function showServerTree(change) {
         const groups = await loadTreeAgain();
         redrawInPlace({ ...change, groups });
         await loadOpenEdits();
-        if (nodes.get(Pinned_NodeId)) displayNodeInfo(Pinned_NodeId);
+        if (Pinned_NodeId && nodes.get(Pinned_NodeId)) displayNodeInfo(Pinned_NodeId);   // get(null) would return everyone
         return true;
     } catch (err) {
         console.error('Could not redraw the tree', err);
@@ -2119,7 +2159,7 @@ async function showReshapedTree(edit, action, nativeId) {
     const name = (edit.personName || id).replace(/\//g, '').replace(/\s+/g, ' ').trim();
     const change = {};
     if (action === 'remapTo') Object.assign(change, { goneId: id, stayId: nativeId, becameId: nativeId });
-    else if (edit.type === 'addPerson') Object.assign(change, { goneId: id, stayId: TreeRemoval.neighbourToKeep(dataJSON, id, rootNodeId, homeRootNodeId) });
+    else if (edit.type === 'addPerson') Object.assign(change, { goneId: id, stayId: TreeRemoval.neighbourToKeep(dataJSON, id, rootNodeId, homePerson(id).id) });
     // notes and attachments move to Ancestry's id along with the person
     if (action === 'remapTo') await loadNodeInformation();
     if (!(await showServerTree(change))) return;
@@ -2199,7 +2239,7 @@ async function sendRemoval(nodeId, name) {
 
 // Takes the person out of what is already loaded and redraws where the reader is.
 async function applyRemoval(nodeId, kind) {
-    const stayId = TreeRemoval.neighbourToKeep(dataJSON, nodeId, rootNodeId, homeRootNodeId);
+    const stayId = TreeRemoval.neighbourToKeep(dataJSON, nodeId, rootNodeId, homePerson(nodeId).id);
     let groups = null;
     // removing someone added in this app can undo links between other people too, so ask the server
     if (kind === 'addition') groups = await loadTreeAgain();
@@ -2210,7 +2250,7 @@ async function applyRemoval(nodeId, kind) {
         if (personalHistoryEvents) delete personalHistoryEvents[nodeId];
     }
     redrawInPlace({ goneId: nodeId, stayId, groups });
-    loadOpenEdits().then(() => { if (nodes.get(Pinned_NodeId)) displayNodeInfo(Pinned_NodeId); });
+    loadOpenEdits().then(() => { if (Pinned_NodeId && nodes.get(Pinned_NodeId)) displayNodeInfo(Pinned_NodeId); });
 }
 
 // Greys the box of someone being deleted.
@@ -2616,6 +2656,11 @@ function displayPinIndicator(showPin) {
     const panelTitle = document.getElementById('infoCenterTitle');
     if (!panelTitle) return;
     
+    // Set as Home and Copy Link are for a person (not a place cluster), editors and viewers alike
+    const person = showPin && !!(dataJSON && dataJSON.individuals[Pinned_NodeId]);
+    ["setHome", "copyLink"].forEach(id => { document.getElementById(id).style.display = person ? "inline-flex" : "none"; });
+    if (person) refreshHomeUi();
+
     // Find any existing pin indicator
     const existingPin = panelTitle.querySelector('.pin-indicator');
 
@@ -2695,6 +2740,130 @@ function displayClusterInfo(cluster, clusterID) {
     RenderNodeAttachments(clusterID);
 }
 
+// ----------------------------- Home and links to a person -------------------
+// Where Home goes. except: someone who is about to leave the tree.
+function homePerson(except) {
+    return StartPerson.homeFor(dataJSON, myHomeId, { id: homeRootNodeId, name: homeRootName }, except);
+}
+
+// Before the first drawing of a tree: the linked person, or this reader's home.
+function chooseOpening() {
+    if (shownTree === userName) return;      // signing in again: stay where they were
+    shownTree = userName;
+    try { myHomeId = localStorage.getItem(HOME_STORAGE_PREFIX + userName); } catch (e) { myHomeId = null; }
+    const home = homePerson();
+    openingStart = StartPerson.opening(dataJSON, home, startLink, userName);
+    startLink = null;
+    if (home.lost) rememberMyHome(null);     // forgotten once noticed, so the message does not come back every visit
+    if (!openingStart.rootId) return;
+    rootNodeId = openingStart.rootId;
+    rootName = dataJSON.individuals[rootNodeId].name;
+    rootBox.value = rootName;
+}
+
+function pinPerson(id) {
+    Pinned_NodeId = id;
+    HideAttachments();
+    displayNodeInfo(id);
+    displayPinIndicator(true);
+    network.selectNodes([id]);
+    network.redraw();
+}
+
+// Once the tree is on screen.
+function showOpening() {
+    refreshHomeUi();
+    const start = openingStart;
+    openingStart = null;
+    if (start) {
+        if (start.pinId && nodes.get(start.pinId)) { pinPerson(start.pinId); centerTree(network, nodes, network_container); }
+        if (start.message) showNotice(start.message, 9000);
+        forgetLink();
+    }
+    const waiting = startLink;               // a link followed while the tree was still loading
+    startLink = null;
+    if (waiting) followLink();
+}
+
+// Once followed, a link leaves the address bar, so that it does not go stale as the reader moves about.
+function forgetLink() {
+    if (StartPerson.readLink(location.hash)) window.history.replaceState(window.history.state, "", location.pathname + location.search);
+}
+
+// A link pasted into a page that is already open (or still at the login box).
+function followLink() {
+    const link = StartPerson.readLink(location.hash);
+    if (!link) return;
+    if (shownTree && link.tree && link.tree !== shownTree) { location.reload(); return; }    // another tree: sign in to it
+    if (shownTree && openLink && !openingStart) { openLink(link); forgetLink(); return; }
+    startLink = link;
+    if (!shownTree) showLinkOnSplash(link);
+}
+
+function showLinkOnSplash(link) {
+    if (link.tree) document.getElementById("treeNameInput").value = link.tree;
+    const msg = document.getElementById("splashMsg");
+    msg.style.color = "#333";
+    msg.textContent = "Enter the tree's password to open the link.";
+}
+
+// Home button tooltip, the note about a chosen home, and the Set as Home button.
+function refreshHomeUi() {
+    if (!dataJSON) return;
+    const home = homePerson();
+    const name = StartPerson.nameOf(dataJSON, home.id);
+    document.getElementById("homeRoot").title = `Go back to ${name}`;
+    document.getElementById("homeNote").hidden = !home.own;
+    document.getElementById("homeNoteName").textContent = home.own ? name : "";
+    const button = document.getElementById("setHome");
+    const isHome = !!Pinned_NodeId && Pinned_NodeId === home.id;
+    button.disabled = isHome;
+    button.querySelector("i").className = isHome ? "fa-solid fa-house-circle-check" : "fa-solid fa-house-user";
+    button.querySelector("span").textContent = isHome ? "Your Home" : "Set as Home";
+    button.title = isHome
+        ? "The tree opens on this person. To change that, pick someone else and set them as home."
+        : `Open the tree on this person from now on (on this ${ON_PHONE ? "phone" : "browser"} only), and make Home come here`;
+    button.setAttribute("aria-label", isHome ? "This person is your home" : "Set this person as your home");
+}
+
+// id null: back to the tree's usual starting person. False when the browser would not keep the choice.
+function rememberMyHome(id) {
+    myHomeId = StartPerson.toRemember(id, homeRootNodeId);
+    let kept = true;
+    try {
+        if (myHomeId) localStorage.setItem(HOME_STORAGE_PREFIX + userName, myHomeId);
+        else localStorage.removeItem(HOME_STORAGE_PREFIX + userName);
+    } catch (e) { kept = false; }
+    refreshHomeUi();
+    return kept;
+}
+
+function setAsHome(id) {
+    if (!dataJSON || !dataJSON.individuals[id]) return;
+    const kept = rememberMyHome(id);
+    const name = StartPerson.nameOf(dataJSON, id);
+    if (!kept) showNotice(`Home is ${name} until this page is closed: the browser would not save the choice.`, 9000);
+    else if (myHomeId) showNotice(`The tree will now open on ${name} on this ${ON_PHONE ? "phone" : "browser"}, and Home comes here.`, 7000);
+    else showNotice(`Home is ${name} again, the tree's usual start.`, 7000);
+}
+
+function resetHome() {
+    rememberMyHome(null);
+    showNotice(`Home is ${StartPerson.nameOf(dataJSON, homePerson().id)} again.`, 7000);
+}
+
+async function copyPersonLink(id) {
+    if (!dataJSON || !dataJSON.individuals[id]) return;
+    const url = StartPerson.linkTo(location.href, userName, id);
+    const passing = dataJSON.individuals[id].synthetic ? " They were added in this app, so the link stops working once Ancestry's record takes their place." : "";
+    try {
+        await navigator.clipboard.writeText(url);
+        showNotice(`Link to ${StartPerson.nameOf(dataJSON, id)} copied. Whoever opens it needs the tree's password.${passing}`, passing ? 11000 : 7000);
+    } catch (e) {
+        window.prompt("Copy this link:", url);   // the browser would not copy it for us
+    }
+}
+
 // -----------------------------------------Load Family Tree ----------------
 
 async function InitializeTree(userData) {
@@ -2705,6 +2874,7 @@ async function InitializeTree(userData) {
         console.log("Post first Message -----------------");
         updateLoading("Successful Login...");
         updateLoading("Backend Family Data Loaded ")
+        chooseOpening();
         createTree(userData);
     } else {
         console.log("Failed to load family data for user:", userName);
@@ -2747,7 +2917,7 @@ function startGuidedTour(rootNodeId) {
             type: "center",
             title: "Welcome to The Lauko Family Tree",
             text: `A short tour of what is on the screen. Use <b>Next</b> and <b>Back</b> (or the arrow keys), and leave at any time with <b>Skip tour</b> or <b>Esc</b>.<br><br>
-                   The <b>?</b> button in the corner starts it again.`
+                   The <b>?</b> button on the toolbar starts it again.`
         },
         {
             type: "dom",
@@ -2770,7 +2940,7 @@ function startGuidedTour(rootNodeId) {
             type: "dom",
             element: "#configureSection",
             title: "Choose the root and how far to go",
-            text: `Type a name in <b>Root Individual</b> and pick from the list to redraw the tree around someone else. <b>Generations</b> sets how many generations to show in each direction. <b>Home</b> goes back to where you started.`,
+            text: `Type a name in <b>Root Individual</b> and pick from the list to redraw the tree around someone else. <b>Generations</b> sets how many generations to show in each direction. <b>Home</b> goes back to your starting person.`,
             position: "left"
         },
         {
@@ -2806,6 +2976,16 @@ function startGuidedTour(rootNodeId) {
         },
         {
             type: "dom",
+            element: "#viewActions",
+            before: reveal,
+            after: unreveal,
+            title: "Where to start, and sharing",
+            text: `<b>Set as Home</b>: the tree opens on this person from now on, on this device only, and <b>Home</b> comes back to them. <b>Reset</b>, under Generations, undoes it.<br><br>
+                   <b>Copy Link</b>: a link that opens the tree on this person, to send to a relative. They still need the tree's password.`,
+            position: "left"
+        },
+        {
+            type: "dom",
             element: "#attachmentsSection",
             before: admin ? reveal : undefined,
             after: admin ? unreveal : undefined,
@@ -2817,16 +2997,20 @@ function startGuidedTour(rootNodeId) {
             type: "dom",
             adminOnly: true,
             element: "#editsButton",
+            before: () => setEditorMenu(true),
+            after: () => setEditorMenu(false),
             title: "Ancestry updates",
-            text: `Every correction, addition, link and deletion made here is listed so you can repeat it in Ancestry. Mark items as entered, restore deletions, export the list as a spreadsheet, or load a checklist of corrections.`,
+            text: `Under <b>Editor</b> on the toolbar. Every correction, addition, link and deletion made here is listed so you can repeat it in Ancestry. Mark items as entered, restore deletions, export the list as a spreadsheet, or load a checklist of corrections.`,
             position: "right"
         },
         {
             type: "dom",
             adminOnly: true,
             element: "#gedImportButton",
+            before: () => setEditorMenu(true),
+            after: () => setEditorMenu(false),
             title: "Import GEDCOM",
-            text: `After you update Ancestry, upload a fresh export here. You get a preview of what would change before anything is saved, and your corrections and additions are carried over.`,
+            text: `Also under <b>Editor</b>. After you update Ancestry, upload a fresh export here. You get a preview of what would change before anything is saved, and your corrections and additions are carried over.`,
             position: "right"
         },
         {
@@ -2834,21 +3018,21 @@ function startGuidedTour(rootNodeId) {
             element: "#historyEventsBtn",
             title: "World events",
             text: `A slim strip above the years shows what was happening in the world: wars, the Depression, epidemics, inventions and big migrations. <b>Point at a person</b> (or click to keep them there) to see their life: births, marriage and children as icons, and their age at each event. Zoom in for more detail, hover an event to read about it, and use this button to hide it.`,
-            position: "right"
+            position: "below"
         },
         {
             type: "dom",
             element: "#coverageBtn",
             title: "Research coverage",
             text: `Colours each box by what has been written: a <b>Short Bio</b>, other material, or nothing yet. A panel counts the root person's ancestors generation by generation, and can switch to their partner's side; pick a name there to go to them.`,
-            position: "right"
+            position: "below"
         },
         {
             type: "dom",
             element: "#authButton",
             title: "Logging in and out",
             text: `Anyone with the view password can browse. The editor password unlocks the editing tools you just saw.`,
-            position: "right"
+            position: "below"
         },
         {
             type: "center",
@@ -3660,9 +3844,10 @@ async function createTree(userData) {
         const before = network.getPositions();
         const view = network.getViewPosition(), scale = network.getScale();
         if (becameId && before[goneId] && !before[becameId]) before[becameId] = before[goneId];
+        if (becameId && myHomeId === goneId) rememberMyHome(becameId);   // Ancestry's id replaces the app's
         const rootGone = !dataJSON.individuals[rootNodeId];
         if (rootGone) {
-            rootNodeId = dataJSON.individuals[stayId] ? stayId : homeRootNodeId;
+            rootNodeId = dataJSON.individuals[stayId] ? stayId : homePerson().id;
             rootName = dataJSON.individuals[rootNodeId].name;
             rootBox.value = rootName;
         }
@@ -3707,6 +3892,7 @@ async function createTree(userData) {
         } else if (pinned && (pinned === goneId || before[pinned])) {
             releasePin();   // they are no longer on the canvas
         }
+        refreshHomeUi();    // a chosen home may have left the tree, or come back
     };
 //---------------------------------------------------Ctrl - Y ----------------------
 // - Relign all nodes in the x direction based on birth year        
@@ -3881,11 +4067,21 @@ async function createTree(userData) {
 
     const hroot = document.getElementById("homeRoot");
     hroot.addEventListener("click", (e) => {
-        console.log("Home Root clicked for node:", homeRootName);
+        const home = homePerson().id;
+        if (!home) return;
+        console.log("Home Root clicked for node:", home);
         maxGenerations = homeMaxGenerations;
         maxGenBox.value = maxGenerations;
-        MakeRoot(homeRootNodeId, homeRootName);
+        MakeRoot(home, dataJSON.individuals[home].name);
     });
+
+    openLink = (link) => {
+        const person = dataJSON.individuals[link.personId];
+        if (!person) { showNotice("The person in that link is not in the tree.", 7000); return; }
+        Pinned_NodeId = link.personId;      // set first, so a phone centres them above the card
+        MakeRoot(link.personId, person.name);
+        pinPerson(link.personId);
+    };
 
     const menu = document.getElementById("nodeOptionsMenu");
     menu.addEventListener("click", (e) => {
@@ -4282,6 +4478,7 @@ async function createTree(userData) {
     });
     //postMessageToInfoCenter("Installing Listeners, Complete...");
     network.redraw();
+    showOpening();
     }
 // ----------------------------------------------------------------------------------
 //------------------------------- END OF MAIN FUNCTION ------------------------------
@@ -7562,8 +7759,13 @@ async function submitSplash() {
 async function startApp() {
     let savedTree = null;
     try { savedTree = localStorage.getItem(TREE_STORAGE_KEY); } catch (e) {}
-    const tree = savedTree || "";
+    startLink = StartPerson.readLink(location.hash);
+    const tree = (startLink && startLink.tree) || savedTree || "";
     if (tree) userName = tree;
+    window.addEventListener("hashchange", followLink);
+    document.getElementById("setHome").addEventListener("click", () => { if (Pinned_NodeId) setAsHome(Pinned_NodeId); });
+    document.getElementById("copyLink").addEventListener("click", () => { if (Pinned_NodeId) copyPersonLink(Pinned_NodeId); });
+    document.getElementById("resetHome").addEventListener("click", resetHome);
 
     document.getElementById("treeNameInput").value = tree;
     document.getElementById("splashOpenButton").addEventListener("click", submitSplash);
@@ -7579,6 +7781,16 @@ async function startApp() {
     if (ON_PHONE) PhoneLayout.init({ unpin: releasePin, redraw: () => { if (network) network.redraw(); } });
     document.getElementById("coverageBtn").addEventListener("click", () => setCoverageOn(!coverageOn));
     document.getElementById("coveragePanel").addEventListener("click", onCoverageClick);
+
+    document.getElementById("editorButton").addEventListener("click", () => setEditorMenu(document.getElementById("editorMenu").hidden));
+    // picking a tool, pressing anywhere else or Esc closes the menu (the help tour's own buttons leave it alone)
+    document.getElementById("editorMenu").addEventListener("click", () => setEditorMenu(false));
+    document.addEventListener("pointerdown", (e) => { if (!e.target.closest("#editorTools, #tourBubble")) setEditorMenu(false); }, true);
+    document.addEventListener("keydown", (e) => {
+        if (e.key !== "Escape" || document.getElementById("editorMenu").hidden) return;
+        setEditorMenu(false);
+        document.getElementById("editorButton").focus();
+    });
 
     const gedBtn = document.getElementById("gedImportButton");
     const gedInput = document.getElementById("gedImportFileInput");
@@ -7646,7 +7858,8 @@ async function startApp() {
     let stored = null;
     try { stored = JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) || "null"); } catch (e) {}
 
-    if (tree && stored && stored.token) {
+    // a session for another tree (a link elsewhere) is left alone until they sign in
+    if (tree && stored && stored.token && (!stored.username || stored.username === tree)) {
         showLoading();
         updateLoading("Reconnecting… (the server may take up to a minute to wake up)");
         const ok = await restoreSession(tree);
@@ -7657,6 +7870,7 @@ async function startApp() {
     // No live session - show the splash right away (no server round-trip needed).
     renderAuthUI();
     showSplash();
+    if (startLink) showLinkOnSplash(startLink);
     document.getElementById(tree ? "splashPassword" : "treeNameInput").focus();
 }
 

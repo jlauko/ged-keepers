@@ -103,7 +103,7 @@ written yet. `POST /importGedcom/:username/confirm` takes that same `data`
 payload back from the browser and calls `backend/lib/saveTreeData.js`, which
 does the actual Mongo writes (shared with
 `scripts/migrate-treedata-to-mongo.js`, so there's one write path for both).
-Frontend: an admin-only "Import GEDCOM" button below the corner auth button
+Frontend: an admin-only "Import GEDCOM" item in the toolbar's Editor menu
 (`docs/index.html` — `gedImportButton`/`gedImportModal`/`handleGedFileSelected`/
 `confirmGedImport`) opens a file picker, shows the diff summary, and on
 confirm reloads the page (reuses the normal `restoreSession` + `enterApp`
@@ -180,7 +180,7 @@ next GEDCOM import until Ancestry catches up.
   flagged `conflict` (resolve in the panel: Keep Ancestry's / Re-apply mine).
 - **UI** (`docs/index.html`): "Edit Details" button (it also edits the short description, biography and key facts; there is no separate Edit Bio button; the Information Center buttons are
   the only entry points: the hidden `#nodeOptionsMenu` is never shown, because its
-  `showNodeOptionsMenu` call is commented out and right-click opens the bio editor), the "Ancestry updates" corner button (list, actions, CSV export),
+  `showNodeOptionsMenu` call is commented out and right-click opens the bio editor), the "Ancestry updates" item in the toolbar's Editor menu (list, actions, CSV export),
   a small "corrected" marker on edited fields (admins only; viewers just see
   the corrected value), and the import preview's "Corrections made in this app".
   The edit modal asks for the editor's name (remembered in `localStorage`
@@ -248,7 +248,7 @@ top of it, in screen pixels so it keeps its size when zooming, and capped at thr
   (the tables are authoritative; safe to re-run) and regenerate**, then commit the JSON.
 - **Layout rules** are pure functions in `docs/historyEvents.js` (which events show at a zoom level, lane packing,
   stable lanes while panning), covered by `backend/test/historyEvents.test.js` (part of `npm test`).
-- **UI**: a "World events" button beside the log in/out button (everyone sees it), on by default, remembered in
+- **UI**: a "World events" button on the toolbar (everyone sees it), on by default, remembered in
   `localStorage` `ft_history_events`; hovering an event shows a tooltip; it has a step in the guided tour.
 - The older band code (`historytoggle`, never switched on, and the half-built personal-history bands) was removed.
 
@@ -285,7 +285,7 @@ first, show one zoom level earlier and carry their age; outside it only major ev
   throwaway query string (`index.html?fresh=1`) after edits.
 
 ### Research coverage view (Nov 2026)
-A "Research coverage" button beside World events (everyone sees it; off by default, remembered in
+A "Coverage" button on the toolbar (everyone sees it; off by default, remembered in
 `localStorage` `ft_coverage`). It colours every box by what `NodeInfo` holds for that person and opens a panel
 listing the **root person's** ancestors generation by generation, with a button to switch to a partner's side
 (their ancestors are not part of the root's).
@@ -318,6 +318,28 @@ pulls up a card (peek / half / full; a side card in landscape). Desktops and tab
   because many phone browsers would download them instead.
 - The guided tour is not offered on phones; the menu carries a few lines of help.
 - Try it: `index.html?phone=1`, or a phone-sized touch viewport. Not yet tried on real devices when written.
+
+### Home person and links to a person (Dec 2026)
+Two buttons under the Information Center actions, for editors and viewers alike (`#viewActions`; round icons at the
+right of the card's handle on a phone). Rules (pure, tested: `test/startPerson.test.js`) are in `docs/startPerson.js`.
+- **Set as Home**: the tree opens on that person and **Home** returns there. Kept per browser and tree in
+  `localStorage` `ft_home_<tree>` (nothing on the server; other people are unaffected). Undone by *Reset* under
+  Generations, by the phone menu's "Reset home", or by setting the usual person as home. A chosen person who is no
+  longer in the tree falls back to the usual one; at the next opening the reader is told once and the choice dropped.
+- **Copy Link**: `index.html#tree=<tree>&person=<id without @>`, no names, nothing sent to the web host. Opening it
+  (after the usual login) draws the tree on that person with them pinned; Home is **not** changed. The hash is removed
+  once followed. A link pasted into an open page works too (`hashchange`); a link for another tree asks for that
+  tree's password and leaves the current session alone until then. A link to someone added in the app (`@S`) stops
+  working when Ancestry's record replaces them.
+- `homeRootNodeId` / `homeRootName` stay the tree's usual start and the person who cannot be deleted. Code that
+  needs "where Home goes" uses `homePerson()`.
+
+### Toolbar (Dec 2026)
+One bar over the upper left of the tree (`#toolbar`): **World events** and **Coverage** (highlighted when on), then
+**Editor** (admins only: a menu with *Ancestry updates* and *Import GEDCOM*), then Help and Log out as icons. The
+buttons keep their old ids. `setEditorMenu` opens and closes the menu (it closes on a choice, an outside press or
+Esc; presses in the tour bubble leave it). Tour steps for the menu items open it in `before` and close it in `after`.
+Hidden as a whole on phones, whose own menu clicks the hidden buttons. The coverage panel and `#treeNotice` sit below it.
 
 ### Guided tour (the ? button)
 `docs/TourEngine.js` + `startGuidedTour()` in `docs/index.html`. One full-page dimming
