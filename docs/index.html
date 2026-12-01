@@ -18,12 +18,13 @@
     <script src="config.js?v=20260831"></script>
     <script src="historyEvents.js?v=20261204"></script>
     <script src="coverage.js?v=20261201"></script>
+    <script src="treeRemoval.js?v=20261201"></script>
     <script src="phone.js?v=20261203"></script>   <!-- early: sizes the page on a phone -->
     <script src="https://cdn.jsdelivr.net/npm/exif-js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 
     <!-- Bump ?v= whenever styles.css / evidence.css change, so browsers refetch. -->
-    <link rel="stylesheet" href="styles.css?v=20261207">
+    <link rel="stylesheet" href="styles.css?v=20261208">
     <link rel="stylesheet" href="evidence.css?v=20260831">
     <link rel="stylesheet" href="phone.css?v=20261203">
 
@@ -2032,8 +2033,28 @@ function renderAuditRow(e) {
 }
 
 // ---- deleting a person ----
-async function deletePerson(nodeId) {
-    if (!isAdmin()) return;
+const pendingRemovals = new Set();       // their boxes are greyed while the server saves
+let removalQueue = Promise.resolve();    // one at a time: each deletion rewrites the saved tree
+let redrawAfterRemoval = null;           // set by createTree, which holds the clusters
+let noticeTimer = null;
+
+// A short message about work in hand; with no time given it stays until replaced.
+function showNotice(text, ms) {
+    let box = document.getElementById('treeNotice');
+    if (!box) {
+        box = document.createElement('div');
+        box.id = 'treeNotice';
+        box.setAttribute('role', 'status');
+        document.body.appendChild(box);
+    }
+    clearTimeout(noticeTimer);
+    box.textContent = text;
+    box.classList.toggle('show', !!text);
+    if (text && ms) noticeTimer = setTimeout(() => box.classList.remove('show'), ms);
+}
+
+function deletePerson(nodeId) {
+    if (!isAdmin() || pendingRemovals.has(nodeId)) return;
     const ind = dataJSON && dataJSON.individuals && dataJSON.individuals[nodeId];
     if (!ind) { showError('Select a person first.'); return; }
     if (nodeId === homeRootNodeId) { showError("This is the tree's starting person and can't be deleted here."); return; }
@@ -2042,17 +2063,73 @@ async function deletePerson(nodeId) {
         ? `Remove ${name}?\n\nThey were added in this app and are not in Ancestry, so they are removed outright (along with the links you added for them).`
         : `Delete ${name}?\n\nThey will disappear from this tree, and from their family\'s parent/child links. Ancestry is the master copy, so the deletion is added to Ancestry updates for you to repeat there.\n\nUntil Ancestry drops them, imports keep them hidden. You can restore them from Ancestry updates.`;
     if (!window.confirm(text)) return;
+    pendingRemovals.add(nodeId);
+    showNotice(`Deleting ${name}…`);
+    network.redraw();
+    removalQueue = removalQueue.then(() => sendRemoval(nodeId, name));
+}
+
+// Never rejects, so that a failure does not hold up the deletions behind it.
+async function sendRemoval(nodeId, name) {
+    let result = null;
     try {
         const response = await adminFetch(`/person/${userName}/${encodeURIComponent(nodeId)}`, {
             method: 'DELETE',
             body: JSON.stringify({ editor: localStorage.getItem('ft_editor') || '' })
         });
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok) { showError(result.error || 'Could not delete that person.'); return; }
-        location.reload();   // the layout is built at load, so reload to redraw without them
+        const body = await response.json().catch(() => ({}));
+        if (response.ok) result = body;
+        else showError(body.error || 'Could not delete that person.');
     } catch (err) {
         showError(err.message);
     }
+    try {
+        if (result) await applyRemoval(nodeId, result.removed);
+        pendingRemovals.delete(nodeId);
+        showNotice(result ? `Deleted ${name}.` : `${name} was not deleted.`, 5000);
+        network.redraw();
+    } catch (err) {
+        console.error('Could not redraw after the deletion', err);
+        location.reload();   // the deletion is saved; a fresh load will show it
+    }
+}
+
+// Takes the person out of what is already loaded and redraws where the reader is.
+async function applyRemoval(nodeId, kind) {
+    const stayId = TreeRemoval.neighbourToKeep(dataJSON, nodeId, rootNodeId, homeRootNodeId);
+    // removing someone added in this app can undo links between other people too, so ask the server
+    const next = kind === 'addition' ? await loadBackendData('FamilyInfo') : TreeRemoval.withoutPerson(dataJSON, nodeId);
+    if (!next) throw new Error('Could not fetch the tree.');
+    Object.assign(dataJSON, next);
+    peopleList = peopleList.filter(p => p.id !== nodeId);
+    locationList = locationList.filter(l => l.personId !== nodeId);
+    if (personalHistoryEvents) delete personalHistoryEvents[nodeId];
+    Object.keys(spouses_of).forEach(id => delete spouses_of[id]);
+    SpouseTableBuilt = false;   // updateTree builds it again
+    redrawAfterRemoval(nodeId, stayId);
+    loadOpenEdits().then(() => { if (nodes.get(Pinned_NodeId)) displayNodeInfo(Pinned_NodeId); });
+}
+
+// Greys the box of someone being deleted.
+function drawPendingRemovals(ctx) {
+    pendingRemovals.forEach(id => {
+        if (!nodes.get(id)) return;
+        const b = network.getBoundingBox(id);
+        const w = b.right - b.left, h = b.bottom - b.top;
+        ctx.save();
+        ctx.fillStyle = 'rgba(236,236,236,0.9)';
+        ctx.fillRect(b.left, b.top, w, h);
+        ctx.strokeStyle = '#c0392b';
+        ctx.lineWidth = 5;
+        ctx.setLineDash([16, 10]);
+        ctx.strokeRect(b.left, b.top, w, h);
+        ctx.fillStyle = '#8e2b20';
+        ctx.font = 'bold 34px Arial';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('Deleting…', b.left + w / 2, b.top + h / 2);
+        ctx.restore();
+    });
 }
 
 function renderRemovalRow(e) {
@@ -3444,6 +3521,49 @@ async function createTree(userData) {
         closeBioEditor();
         centerTree(network, nodes, network_container);
     }
+    // After a deletion: same zoom, same place, and nobody who is still shown moves.
+    redrawAfterRemoval = (goneId, stayId) => {
+        const before = network.getPositions();
+        const view = network.getViewPosition(), scale = network.getScale();
+        const rootGone = rootNodeId === goneId;
+        if (rootGone) {
+            rootNodeId = dataJSON.individuals[stayId] ? stayId : homeRootNodeId;
+            rootName = dataJSON.individuals[rootNodeId].name;
+            rootBox.value = rootName;
+        }
+        updateTree();
+        const after = network.getPositions();
+        const shift = { x: 0, y: 0 };
+        if (rootGone) {
+            // the tree is laid out afresh around the new starting person: put them where the deleted one was
+            if (before[goneId] && after[rootNodeId]) {
+                shift.x = after[rootNodeId].x - before[goneId].x;
+                shift.y = after[rootNodeId].y - before[goneId].y;
+            }
+        } else {
+            nodes.update(Object.keys(after).filter(id => before[id]).map(id => ({ id, x: before[id].x, y: before[id].y })));
+            RecordPositions();
+        }
+        Birth_Cluster.init(birthLocationGroups, nodes, "BirthGroup", userId, network, boxWidth);
+        network.moveTo({ position: { x: view.x + shift.x, y: view.y + shift.y }, scale: scale, animation: false });
+        if (rootGone && !before[goneId]) centerTree(network, nodes, network_container);
+
+        clearLifeHover();
+        Hover_NodeActive = null;
+        if (Pinned_NodeId === goneId) {
+            if (stayId && nodes.get(stayId)) {
+                Pinned_NodeId = stayId;
+                HideAttachments();
+                displayNodeInfo(stayId);
+                displayPinIndicator(true);
+                network.selectNodes([stayId]);
+            } else {
+                releasePin();
+            }
+        } else if (nodes.get(Pinned_NodeId)) {
+            network.selectNodes([Pinned_NodeId]);
+        }
+    };
 //---------------------------------------------------Ctrl - Y ----------------------
 // - Relign all nodes in the x direction based on birth year        
 // ---------------------------------------------------------------------------------
@@ -4013,6 +4133,7 @@ async function createTree(userData) {
 //            const info = Birth_Cluster.GetInfo(Birth_Cluster.insideClusters(canvasPos.x, canvasPos.y));
 //            console.log(info);
 //        }
+        drawPendingRemovals(ctx);
         drawLifetimeLayer(ctx);   // on top of the tree: the hovered or pinned person's life bar
     });
     //postMessageToInfoCenter("Installing Listeners, Complete...");

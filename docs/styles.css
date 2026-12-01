@@ -1003,3 +1003,7 @@ body.tourRevealAdmin #addAttachment { display: inline-flex !important; }
 .lifeHint { margin-top: -6px; }
 #detLife .detailsRow, #relMarriageGroup { flex-wrap: wrap; }
 #detLife .detailsRow .bioFormGroup, #relMarriageGroup .bioFormGroup { flex: 1 1 150px; }
+
+/* A short message about work in hand (deleting a person) */
+#treeNotice { position: fixed; left: 50%; top: 16px; transform: translateX(-50%); z-index: 9000; max-width: 80vw; padding: 9px 18px; font: 14px Arial, sans-serif; color: #fff; background: rgba(30,30,30,.9); border-radius: 20px; box-shadow: 0 4px 14px rgba(0,0,0,.25); pointer-events: none; display: none; }
+#treeNotice.show { display: block; }

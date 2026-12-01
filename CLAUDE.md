@@ -350,6 +350,14 @@ export goes back to pending. Refused while people/links added in the app hang of
 person. NodeInfo/EdgeInfo are kept (restore brings them back). The tree's home root
 cannot be deleted from the UI.
 
+On the page a deletion happens **in place, without a reload**: the box is greyed ("Deleting…", `#treeNotice`) while
+the request runs; requests are queued one at a time (each rewrites the whole saved tree, so overlapping ones could
+lose a change); then `docs/treeRemoval.js` (pure, `test/treeRemoval.test.js`, must match `overlay.removePerson`)
+takes them out of the loaded data (an app-added person refetches FamilyInfo, since links go with them) and
+`redrawAfterRemoval` keeps zoom, view and every remaining box where it was, pinning the nearest relative. If the
+tree was drawn from the deleted person it is laid out again around that relative, placed where the deleted one was.
+Restore and Add Relative still reload the page.
+
 ### Loading a research checklist as pending edits (Nov 2026)
 `POST /person/:username/bulk/preview` and `POST /person/:username/bulk`
 (`requireAdmin`; `lib/bulkEdits.js`): takes `items: [{ key, personId, personName,
