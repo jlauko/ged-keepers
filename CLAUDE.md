@@ -274,8 +274,10 @@ first, show one zoom level earlier and carry their age; outside it only major ev
   which runs to the next town's first record (the last one only to its own last record; blank = no record). Street
   addresses and ward numbers are skipped, "Syr"-style short forms folded in. A town name shows only when it fits;
   hovering lists the records. Shared years are split between towns.
-- Hover (`trackLifeHover`): shows after 250 ms on a box; stays while the mouse is on the card or strip; drops 1.2 s
-  after leaving, falling back to the pinned person. The World events button hides it all. Touch screens: tap to pin.
+- A **pinned person's life stays up** whatever the mouse is over (`lifetimeFocus`), until the pin is released or moved
+  to someone else. With no person pinned (nothing, or a cluster), hover (`trackLifeHover`) decides: shows after
+  250 ms on a box; stays while the mouse is on the card or strip; drops 1.2 s after leaving. The World events button
+  hides it all. Touch screens: tap to pin.
 - To try it locally: `.claude/launch.json` (in the `GED Keepers` folder, outside the repo) starts the test backend on
   :4000 and the docs on :8000; log in as `lauko` / `adminpw`. Browsers cache `index.html`, so open it with a
   throwaway query string (`index.html?fresh=1`) after edits.

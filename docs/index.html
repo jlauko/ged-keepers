@@ -626,7 +626,7 @@ const COVERAGE_STYLE = {
     none: { color: "#d03b3b", tint: "#fbe3e3", ink: "#ffffff", glyph: "?", label: "Nothing yet" },
 };
 
-// Lifetime view: follows the person under the mouse, otherwise the pinned one.
+// Lifetime view: the pinned person's, otherwise that of the person under the mouse.
 let lifeHoverId = null;          // person being shown because the mouse rested on them
 let lifePendingId = null, lifeShowTimer = null, lifeHideTimer = null;
 let lifeFrame = null;            // geometry of this frame, set by the strip and used when drawing the life bar on top
@@ -6774,9 +6774,11 @@ function lifeOf(id) {
     return life ? { id, name: person.name, life } : null;
 }
 
-// The life to show: the person the mouse rests on, else the pinned person; null for neither.
+// The life to show: the pinned person's, whatever the mouse is over; with no person pinned, that of the
+// person the mouse rests on. Null for neither (or a pinned person with no birth year to place them).
 function lifetimeFocus() {
-    const focus = lifeOf(lifeHoverId) || lifeOf(Pinned_NodeId);
+    const pinnedPerson = Pinned_NodeId != null && !!(dataJSON && dataJSON.individuals && dataJSON.individuals[Pinned_NodeId]);
+    const focus = lifeOf(pinnedPerson ? Pinned_NodeId : lifeHoverId);
     if (!focus) return null;
     const own = personalHistoryEvents && personalHistoryEvents[focus.id];
     // Spouses and children come from the family records, so corrections, additions and removals show without a
