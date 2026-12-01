@@ -193,17 +193,21 @@ function extractYear(dateStr) {
 // Step 1 (family_tree5.py): individuals, families, parents_of/children_of/
 // spouses_of.
 // ---------------------------------------------------------------------
+// Every residence record is kept: a later one in the same town says the person was still there. Only an
+// exact repeat (same date, place and address) is left out. (The old Python pipeline kept just the first
+// of any run in one town, which hid new records.)
 function extractResidences(ind) {
   const residences = [];
-  let lastPlace = null;
+  const seen = new Set();
   for (const rec of allChildren(ind, "RESI")) {
     const date = subTagValue(rec, "DATE");
     const place = subTagValue(rec, "PLAC") || rec.value;
     const addr = subTagValue(rec, "ADDR");
-    const normalized = (place || "").trim().toLowerCase();
-    if (normalized && normalized === lastPlace) continue;
-    residences.push({ date: date ? normalizeGedcomDate(date) : null, place: place || null, address: addr || null });
-    lastPlace = normalized;
+    const residence = { date: date ? normalizeGedcomDate(date) : null, place: place || null, address: addr || null };
+    const key = JSON.stringify(Object.values(residence).map((v) => String(v || "").trim().toLowerCase()));
+    if (seen.has(key)) continue;
+    seen.add(key);
+    residences.push(residence);
   }
   return residences;
 }

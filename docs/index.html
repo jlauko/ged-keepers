@@ -4528,8 +4528,12 @@ async function BuildMigrationStops(person, residences, token) {
     }
 
     // Residences
+    let lastPlace = '';
     for (const r of residences) {
         if (r.date > 2100 || r.date < 100) continue; // skip empty entries
+        const place = String(r.place || '').trim().toLowerCase();
+        if (place && place === lastPlace) continue;  // still there: one stop is enough
+        lastPlace = place;
         migrationStops.push({
             label: "Residence",
             date: r.date,

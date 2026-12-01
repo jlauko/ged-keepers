@@ -461,6 +461,10 @@ ChildBirth) than `python-gedcom`'s `get_name()` — never in `family.json`'s
 own name fields, which match exactly. Not worth chasing further; see the
 inline comments on `formatNameNoSuffix`.
 
+One deliberate difference since Dec 2026: **every residence record is kept** (only exact repeats of date, place and
+address are dropped). The Python pipeline keeps just the first of a run in one town, which hid newer records. The
+migration map still makes one stop per stay.
+
 The date normalizer (`normalizeGedcomDate`) reverse-engineers several
 non-obvious `ged4py` quirks found by diffing against real data — worth
 knowing if a *new* `.ged` export surfaces a date format that breaks parity:
