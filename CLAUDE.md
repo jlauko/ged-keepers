@@ -360,7 +360,9 @@ reload**. In `index.html`: requests that rewrite the saved tree are queued one a
 rewrite it whole, so overlapping ones could lose a change); `loadTreeAgain` refetches the tree, life events and
 place groups; `redrawInPlace` keeps zoom, view and every box already shown, and fits newcomers around them with
 `docs/treeRedraw.js` (pure, `test/treeRedraw.test.js`): near whoever they connect to, never on top of another box,
-and back in their old spot when it is free. Messages say when someone is not in the part of the tree shown (for
+and back in their old spot when it is free. Every fresh layout (`updateTree`) also runs `separate` from the same
+file: the layout puts people in columns by birth year, so recorded dates such as a parent three years older than
+the child would otherwise stack their boxes. Messages say when someone is not in the part of the tree shown (for
 example a sibling of the starting person). If the starting person goes, the tree is laid out again around a relative,
 placed where they were. A saved change that cannot be drawn falls back to a reload. GEDCOM import and closing the
 checklist loader still reload.

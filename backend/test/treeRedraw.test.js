@@ -68,3 +68,18 @@ test("several newcomers never land on each other, linked to nobody or not", () =
     assert.deepEqual(Object.keys(placed).sort(), ["a", "b", "c"]);
     assert.deepEqual(overlaps(placed), []);
 });
+
+test("a fresh layout's stacked boxes are moved apart, the first one staying put", () => {
+    // a parent recorded as born three years before the child: same column, half a box apart
+    const layout = { child: { x: 0, y: 70 }, dad: { x: 90, y: 0 }, mum: { x: 150, y: 140 }, far: { x: 900, y: 70 } };
+    const moved = R.separate(layout, ["child", "dad", "mum", "far", "child"], BOX);
+    assert.deepEqual(Object.keys(moved).sort(), ["dad", "mum"]);
+    assert.deepEqual(moved.dad, { x: 90, y: -50 }, "up, the shorter way");
+    assert.deepEqual(moved.mum, { x: 150, y: 190 });
+    assert.deepEqual(overlaps(Object.assign({}, layout, moved)), []);
+});
+
+test("a layout with room for everyone is left alone", () => {
+    const layout = { a: { x: 0, y: 0 }, b: { x: 0, y: 140 }, c: { x: 450, y: 0 } };
+    assert.deepEqual(R.separate(layout, ["a", "b", "c", "nobody"], BOX), {});
+});

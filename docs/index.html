@@ -19,7 +19,7 @@
     <script src="historyEvents.js?v=20261204"></script>
     <script src="coverage.js?v=20261201"></script>
     <script src="treeRemoval.js?v=20261201"></script>
-    <script src="treeRedraw.js?v=20261201"></script>
+    <script src="treeRedraw.js?v=20261202"></script>
     <script src="phone.js?v=20261203"></script>   <!-- early: sizes the page on a phone -->
     <script src="https://cdn.jsdelivr.net/npm/exif-js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -3183,6 +3183,10 @@ function updateTree() {
     // assign x positions to nodes based on birth year, this creates a more chronological layout and can help reveal patterns in the data
     positionNodesByBirthYear();
 //    console.log('current nodes in network 6:', nodes.get());
+    // move apart any boxes left on top of each other; the root stays put
+    const apart = TreeRedraw.separate(network.getPositions(), [rootNodeId, ...nodes.getIds()],
+        { width: boxWidth, height: boxHeight + Gapy / 2 });
+    nodes.update(Object.entries(apart).map(([id, at]) => ({ id, x: at.x, y: at.y })));
 //    console.log(`Finished arranging ancestors # nodes = `, nodes.length);
     RecordPositions();
     network.redraw();

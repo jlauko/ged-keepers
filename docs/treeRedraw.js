@@ -28,6 +28,23 @@
         return range[1] <= -range[0] ? range[1] : range[0];
     }
 
+    // A fresh layout can stack boxes: two people born close together land in the same column, as when a
+    // parent and child are recorded only a few years apart. Going through `order`, each box that would
+    // cover an earlier one moves the shortest way up or down. -> new positions of those that moved.
+    function separate(layout, order, box) {
+        const moved = {};
+        const taken = [];
+        new Set(order).forEach((id) => {
+            const at = layout[id];
+            if (!at) return;
+            const shift = nearestFree([at], taken, box);
+            const now = { x: at.x, y: at.y + shift };
+            if (shift) moved[id] = now;
+            taken.push(now);
+        });
+        return moved;
+    }
+
     // kept: boxes that stay where they are. layout: a fresh layout of everyone now on the canvas.
     // links: [[id, id]] lines between them. box: { width, height } of the room a box needs.
     // remembered: where boxes were before they left the canvas.
@@ -79,5 +96,5 @@
         return placed;
     }
 
-    return { nearestFree: nearestFree, placeNewBoxes: placeNewBoxes };
+    return { nearestFree: nearestFree, separate: separate, placeNewBoxes: placeNewBoxes };
 });
