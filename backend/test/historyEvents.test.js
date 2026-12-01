@@ -270,6 +270,36 @@ test("towns recorded in the same year share it, and a return to a town is a new 
     assert.strictEqual(r.segments[1].from, 1924);
     assert.strictEqual(r.segments[1].to, 1924.5);
     assert.strictEqual(r.segments[2].from, 1924.5);
-    assert.strictEqual(r.segments[4].to, 1952, "the last town ends after its last record, not at death");
+    assert.strictEqual(r.segments[4].to, 1952, "the recorded part of the last town ends after its last record");
     assert.deepStrictEqual(H.residenceSegments(undefined, life), { segments: [], undated: 0 });
+});
+
+test("the last residence is carried on, as an assumption, to death or to this year", () => {
+    const lived = (life, residences, extra) => H.residenceSegments(Object.assign({ residences: residences }, extra), life).segments;
+    const died = { birth: 1850, end: 1930, status: "died", approx: false, approxEnd: false };
+    const living = { birth: 1950, end: 2026, status: "living", approx: false, approxEnd: false };
+    const records = [{ date: "1870", place: "Troy, New York" }, { date: "1880", place: "Utica, New York" }];
+
+    const segs = lived(died, records);
+    assert.strictEqual(segs[1].to, 1881, "the recorded part is unchanged");
+    assert.deepStrictEqual(segs[1].carried, { to: 1931, years: "assumed 1880\u20131930",
+        note: "No record after 1880. Shown on to their death as an assumption." });
+    assert.strictEqual(segs[0].carried, undefined, "only the last town");
+    assert.strictEqual(lived(Object.assign({}, died, { approxEnd: true }), records)[1].carried.years, "assumed 1880\u2013about 1930");
+
+    const now = lived(living, [{ date: "2019", place: "Erie, Pennsylvania" }]);
+    assert.strictEqual(now[0].carried.to, 2027);
+    assert.strictEqual(now[0].carried.years, "assumed 2019\u2013today");
+});
+
+test("nothing is carried on when it would say too much, or there is nothing left to cover", () => {
+    const died = { birth: 1850, end: 1930, status: "died", approx: false, approxEnd: false };
+    const unknown = { birth: 1750, end: 1820, status: "unknown", approx: false, approxEnd: false };
+    const living = { birth: 1950, end: 2026, status: "living", approx: false, approxEnd: false };
+    const carried = (life, person) => H.residenceSegments(person, life).segments.map((s) => !!s.carried);
+    assert.deepStrictEqual(carried(unknown, { residences: [{ date: "1780", place: "Troy, New York" }] }), [false], "no death recorded");
+    assert.deepStrictEqual(carried(died, { birthplace: "Troy, New York", residences: [] }), [false], "a birthplace alone");
+    assert.deepStrictEqual(carried(died, { deathplace: "Troy, New York", residences: [{ date: "1880", place: "Troy, New York" }] }), [false], "the death record already takes it to the end");
+    assert.deepStrictEqual(carried(died, { deathplace: "Rome, New York", residences: [{ date: "1880", place: "Troy, New York" }] }), [false, false], "they died elsewhere: the next town follows");
+    assert.deepStrictEqual(carried(living, { residences: [{ date: "2026", place: "Erie, Pennsylvania" }] }), [false], "recorded this year");
 });

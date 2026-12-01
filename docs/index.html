@@ -16,7 +16,7 @@
     <script src="https://unpkg.com/intro.js/minified/intro.min.js"> </script>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"> </script>
     <script src="config.js?v=20260831"></script>
-    <script src="historyEvents.js?v=20261204"></script>
+    <script src="historyEvents.js?v=20261205"></script>
     <script src="coverage.js?v=20261201"></script>
     <script src="treeRemoval.js?v=20261201"></script>
     <script src="treeRedraw.js?v=20261202"></script>
@@ -6939,19 +6939,37 @@ function drawResidenceRow(ctx, homes, toX, y, h, viewW, minX) {
     ctx.textBaseline = "middle";
     ctx.textAlign = "center";
     homes.segments.forEach((s) => {
-        const xl = toX(s.to), xr = toX(s.from);
-        if (!Number.isFinite(xl) || !Number.isFinite(xr) || xr < 0 || xl > viewW) return;
+        const xl = toX(s.to), xr = toX(s.from);                       // later years are to the left
+        const xe = s.carried ? toX(s.carried.to) : xl;                  // how far it is assumed to go on
+        if (!Number.isFinite(xl) || !Number.isFinite(xr) || !Number.isFinite(xe) || xr < 0 || xe > viewW) return;
         const town = s.town.toLowerCase().replace(/\s/g, "");
         if (!byTown.has(town)) byTown.set(town, colours[byTown.size % colours.length]);
         const [fill, line] = byTown.get(town);
         const w = Math.max(xr - xl, 2);
+        if (s.carried && xl - xe > 1) {                                 // faded and dashed: no record says so
+            ctx.save();
+            ctx.globalAlpha = 0.6;                                      // light, but still the town's colour
+            ctx.fillStyle = fill;
+            ctx.fillRect(xe, y, xl - xe, h);
+            ctx.globalAlpha = 0.75;
+            ctx.strokeStyle = line;
+            ctx.lineWidth = 1;
+            ctx.setLineDash([4, 3]);
+            ctx.strokeRect(xe + 0.5, y + 0.5, Math.max(xl - xe - 1, 1), h - 1);
+            ctx.restore();
+            // listed before the solid part, which then wins where the two touch
+            historyHits.push({ x: xe, y, w: xl - xe, h,
+                event: { label: s.town, years: s.carried.years, description: s.carried.note }, note: "" });
+        }
         ctx.fillStyle = fill;
         ctx.fillRect(xl, y, w, h);
         ctx.strokeStyle = line;
         ctx.lineWidth = 1;
         ctx.strokeRect(xl + 0.5, y + 0.5, Math.max(w - 1, 1), h - 1);
-        const seen = Math.max(xl, minX), end = Math.min(xr, viewW);   // label the part on screen, only if it fits
-        if (ctx.measureText(s.town).width + 6 <= end - seen) {
+        // label the part on screen, only if it fits: on the recorded part, else across the assumed part too
+        const need = ctx.measureText(s.town).width + 6, end = Math.min(xr, viewW);
+        const seen = [Math.max(xl, minX), Math.max(xe, minX)].find((left) => need <= end - left);
+        if (seen !== undefined) {
             ctx.fillStyle = "#222";
             ctx.fillText(s.town, (seen + end) / 2, y + h / 2 + 0.5);
         }

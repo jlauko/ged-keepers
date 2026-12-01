@@ -271,7 +271,9 @@ first, show one zoom level earlier and carry their age; outside it only major ev
   be entered in Edit Details). Arrival icons come from the stored events.
 - **Residence row** under the bar (`residenceSegments` / `townOf`, drawn by `drawResidenceRow`): built from
   `individuals[id].residences` plus birth and death places. Consecutive records from one town make one segment,
-  which runs to the next town's first record (the last one only to its own last record; blank = no record). Street
+  which runs to the next town's first record. The last one is solid only to its own last record, then **carried on
+  faded and dashed** (`segment.carried`) to the death of someone who has died or to this year for the living; not
+  when no death is recorded, nor from a birthplace alone. Blank = no record. Street
   addresses and ward numbers are skipped, "Syr"-style short forms folded in. A town name shows only when it fits;
   hovering lists the records. Shared years are split between towns.
 - A **pinned person's life stays up** whatever the mouse is over (`lifetimeFocus`), until the pin is released or moved

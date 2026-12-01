@@ -226,6 +226,19 @@
             const next = segs[i + 1];
             s.to = next ? next.from : Math.min(Math.max(s.last, s.from) + 1, life.end + 1);
         });
+        // Past the last record the town is carried on, marked as an assumption: to the death of someone
+        // who has died, to this year for the living. Not when no death is recorded (no telling how long
+        // they lived), and not from a birthplace alone.
+        const final = segs[segs.length - 1];
+        if (final && life.status !== "unknown" && final.to < life.end + 1
+            && final.records.some(function (r) { return r.kind === "Residence"; })) {
+            const living = life.status === "living";
+            final.carried = {
+                to: life.end + 1,
+                years: "assumed " + final.last + "\u2013" + (living ? "today" : (life.approxEnd ? "about " : "") + life.end),
+                note: "No record after " + final.last + ". Shown on to " + (living ? "today" : "their death") + " as an assumption.",
+            };
+        }
         return out;
     }
 
